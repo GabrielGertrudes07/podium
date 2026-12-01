@@ -1,0 +1,76 @@
+/* Tokens HSL do DESIGN.md (padrão shadcn). Escuro por padrão; claro por prefers-color-scheme ou data-theme. */
+:root {
+  --background: 240 6% 4%;
+  --foreground: 240 5% 95%;
+  --card: 240 5% 7%;
+  --popover: 240 5% 9.5%;
+  --primary: 248 90% 76%;
+  --primary-foreground: 248 30% 10%;
+  --muted: 240 4% 12%;
+  --muted-foreground: 240 4% 60%;
+  --border: 240 4% 14%;
+  --ring: 248 90% 76%;
+  --run: 152 55% 52%;
+  --run-suave: 152 28% 56%;
+  --wait: 38 92% 60%;
+  --wait-text: 38 92% 60%;
+  --done: 217 91% 66%;
+  --err: 0 80% 66%;
+  --idle: 240 5% 40%;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --background: 240 8% 96.5%;
+    --foreground: 240 10% 9%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --primary: 248 62% 56%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 240 6% 94.5%;
+    --muted-foreground: 240 5% 42%;
+    --border: 240 6% 90%;
+    --ring: 248 62% 56%;
+    --run: 152 60% 30%;
+    --run-suave: 152 38% 34%;
+    --wait: 32 90% 40%;
+    --wait-text: 32 90% 32%;
+    --done: 217 80% 46%;
+    --err: 0 70% 48%;
+    --idle: 240 5% 62%;
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="light"] {
+  --background: 240 8% 96.5%;
+  --foreground: 240 10% 9%;
+  --card: 0 0% 100%;
+  --popover: 0 0% 100%;
+  --primary: 248 62% 56%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 240 6% 94.5%;
+  --muted-foreground: 240 5% 42%;
+  --border: 240 6% 90%;
+  --ring: 248 62% 56%;
+  --run: 152 60% 30%;
+  --run-suave: 152 38% 34%;
+  --wait: 32 90% 40%;
+  --wait-text: 32 90% 32%;
+  --done: 217 80% 46%;
+  --err: 0 70% 48%;
+  --idle: 240 5% 62%;
+  color-scheme: light;
+}
+
+/* Terminal: paleta própria por tema (xterm não lê variáveis CSS). Ver src/lib/theme.ts. */
+
+/* Movimento (plano 25): duração e easing num lugar só. 120–250 ms; só transform e opacity. */
+:root {
+  --dur-rapida: 120ms;
+  --dur-media: 160ms;
+  --dur-lenta: 220ms;
+  --dur-saida: 140ms;
+  --ease-podium: cubic-bezier(.2, .8, .2, 1);
+}

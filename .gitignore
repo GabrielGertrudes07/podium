@@ -1,0 +1,19 @@
+.DS_Store
+.env
+*.db
+*.db-wal
+*.db-shm
+bin/
+dist/
+node_modules/
+app/out/
+coverage.out
+.claude/
+
+# Plano 48: projeto Android gerado por scripts/gerar-apk.sh (build, ícones e manifest de cada execução)
+android/
+*.keystore
+*.jks
+
+# Plano 56: relatório do último scripts/preflight.sh (lido pela integradora)
+.podium/preflight.json

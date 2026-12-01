@@ -1,0 +1,132 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/GabrielGertrudes07/podium/daemon/internal/accounts"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/cost"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/session"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/store"
+)
+
+// custoIntervalo é de quanto em quanto tempo o coletor relê as transcrições.
+const custoIntervalo = 60 * time.Second
+
+// custo liga o plano 06 ao daemon: mesmo mesa.db (conexão própria, WAL, busy_timeout), rotas
+// /v1/cost/*, vínculo sessão ↔ transcrição e coletor periódico.
+type custo struct {
+	cs        *cost.Store
+	svc       *cost.Service
+	importing atomic.Bool  // true enquanto o coletor lê transcrições (campo "importing" do resumo)
+	prices    *cost.Prices // tabela única de preços e catálogo de modelos (plano 59A); nil se o arquivo de override está inválido
+}
+
+func abrirCusto(dir string, st *store.Store) (*custo, error) {
+	cs, err := cost.Open(filepath.Join(dir, "mesa.db"))
+	if err != nil {
+		return nil, err
+	}
+	if err := cs.Migrate(); err != nil {
+		cs.Close()
+		return nil, err
+	}
+	svc := &cost.Service{Store: cs, Exists: func(ctx context.Context, id string) (bool, error) {
+		_, err := st.GetSession(ctx, id)
+		if err == store.ErrNotFound {
+			return false, nil
+		}
+		return err == nil, err
+	}}
+	c := &custo{cs: cs, svc: svc}
+	c.prices, err = cost.LoadPrices(os.Getenv("PODIUM_PRICES"))
+	svc.Prices = c.prices
+	if err != nil {
+		log.Printf("podiumd: custo: preços: %v (coletor e lista de modelos desligados)", err)
+	}
+	svc.Importing = c.importing.Load
+	return c, nil
+}
+
+func (c *custo) Close() { _ = c.cs.Close() }
+
+// Mount registra as rotas do custo (o token vem do mux de quem chama).
+func (c *custo) Mount(mux *http.ServeMux) {
+	cost.RegisterRoutes(mux, c.svc)
+	if c.prices != nil {
+		cost.RegisterModelRoutes(mux, c.prices) // GET /v1/models: a lista de modelos vem só daqui (plano 59A)
+	}
+}
+
+// Link é o gancho OnLink do Manager.
+func (c *custo) Link(x store.Session) {
+	parent := ""
+	if x.ParentID != nil {
+		parent = *x.ParentID
+	}
+	if err := c.cs.LinkSession(x.AgentSessionID, x.ID, parent, x.Account, x.Title); err != nil {
+		log.Printf("podiumd: custo: vínculo da sessão %s: %v", x.ID, err)
+		return
+	}
+	if err := c.cs.RecordTitle(x.AgentSessionID, x.Title, time.Now()); err != nil {
+		log.Printf("podiumd: custo: título da sessão %s: %v", x.ID, err)
+	}
+}
+
+// Passada lê as transcrições uma vez e atualiza custo/contexto das sessões tocadas.
+func (c *custo) Passada(ctx context.Context, col *cost.Collector, mgr *session.Manager) {
+	c.importing.Store(true)
+	res, err := col.Run()
+	c.importing.Store(false)
+	if err != nil {
+		log.Printf("podiumd: custo: coletor: %v", err)
+		return
+	}
+	c.svc.Warm(30) // deixa o resumo da tela pronto em segundo plano; a rota só devolve o cache
+	for _, ref := range res.Touched {
+		d, ok, err := c.svc.UpdateEvent(ctx, ref)
+		if err != nil || !ok {
+			if err != nil {
+				log.Printf("podiumd: custo: evento %s: %v", ref, err)
+			}
+			continue
+		}
+		_, tokens, err := c.svc.SessionStats(ctx, d.SessionID)
+		if err != nil {
+			log.Printf("podiumd: custo: contexto %s: %v", d.SessionID, err)
+			continue
+		}
+		if err := mgr.ApplyCost(ctx, d, tokens); err != nil {
+			log.Printf("podiumd: custo: gravar %s: %v", d.SessionID, err)
+		}
+	}
+}
+
+// Rodar faz uma passada agora e depois a cada custoIntervalo, até ctx acabar. As pastas de transcrição vêm das contas
+// cadastradas (lidas a cada passada: conta nova vale sem reiniciar) mais os padrões ~/.claude e ~/.codex.
+func (c *custo) Rodar(ctx context.Context, mgr *session.Manager, contas *accounts.Service) {
+	prices := c.prices
+	if prices == nil {
+		return // o erro já foi registrado em abrirCusto
+	}
+	home, _ := os.UserHomeDir()
+	col := &cost.Collector{Store: c.cs, Prices: prices, RootsFn: func() ([]string, []string) {
+		cl, cx := contas.Roots()
+		return cost.Roots(home, cl, cx)
+	}, AccountRootsFn: contas.RootsByAccount} // plano 66: de qual conta é cada transcrição
+	t := time.NewTicker(custoIntervalo)
+	defer t.Stop()
+	for {
+		c.Passada(ctx, col, mgr)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

@@ -1,0 +1,444 @@
+// Plano 26: conteúdo do menu "+" do compositor, no estilo do app Claude. Upload (⌘U), Skills › e Conectores ›.
+// Desktop: o submenu abre ao lado do item (clique, hover ou →). Celular: a folha troca de tela, com "Voltar" (alvos de 44 px).
+// Teclado: ↑/↓ andam pelos itens, Enter/Espaço ativam, → abre o submenu, ← e Esc voltam. Esc fecha o menu só depois de fechar o submenu.
+import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import type { AutenticarConectorResponse, ConectorSessao, LigarConectorResponse, SkillItem } from "@contrato/types";
+import { cn } from "@/lib/cn";
+import { conectoresComProblema } from "@/lib/chat/menuMais";
+import { IconeCadeado } from "./IconesMenu";
+import { ConectorIcone } from "@/components/ConectorIcone";
+
+/** O que o menu precisa do daemon; o ChatView liga cada função na API da sessão. */
+export interface MenuMaisDados {
+  carregarSkills: () => Promise<SkillItem[]>;
+  carregarConectores: () => Promise<ConectorSessao[]>;
+  ligarConector: (id: string, ligado: boolean) => Promise<LigarConectorResponse>;
+  autenticarConector: (id: string) => Promise<AutenticarConectorResponse>;
+  /** Plano 43: ícone do conector (data URL) ou null quando não há; ausente = só a inicial do serviço. */
+  carregarIcone?: (id: string) => Promise<string | null>;
+  /** Abre a URL de login no navegador; false = não consegui abrir. */
+  abrirLogin: (url: string) => Promise<boolean>;
+}
+
+interface Props {
+  celular: boolean;
+  /** A sessão está no meio de um turno: ligar/desligar só vale na próxima resposta. */
+  rodando: boolean;
+  dados?: MenuMaisDados;
+  onUpload: () => void;
+  onSkill: (nome: string) => void;
+  /** Plano 41: "Mandar credencial" por iniciativa do dono (o cadeado do compositor só aparece com pedido pendente). Ausente: sem o item. */
+  onCredencial?: () => void;
+  /** Registra o tratamento do Esc: devolve true quando fechou um submenu (o painel não fecha). */
+  registrarEsc: (fn: (() => boolean) | null) => void;
+}
+
+type Sub = null | "skills" | "conectores";
+type Carga<T> = { estado: "carregando" } | { estado: "erro" } | { estado: "ok"; itens: T[] };
+type Nota = { tipo: "ok" | "erro"; texto: string };
+type Login = { passo: "abrindo" } | { passo: "aguardando"; instrucao: string };
+
+const traco = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const Icone = ({ children, className = "h-[18px] w-[18px]" }: { children: ReactNode; className?: string }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={cn("flex-none", className)} {...traco}>
+    {children}
+  </svg>
+);
+const IconeClipe = () => (
+  <Icone>
+    <path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-3-3L15 7" />
+  </Icone>
+);
+const IconeSkill = () => (
+  <Icone>
+    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+    <path d="M19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z" />
+  </Icone>
+);
+const IconeConector = () => (
+  <Icone>
+    <path d="M9 2v6M15 2v6" />
+    <path d="M6 8h12v4a6 6 0 0 1-12 0z" />
+    <path d="M12 18v4" />
+  </Icone>
+);
+const Seta = () => (
+  <Icone className="h-4 w-4 text-muted-foreground">
+    <path d="m9 6 6 6-6 6" />
+  </Icone>
+);
+const Alerta = ({ className = "h-4 w-4" }: { className?: string }) => (
+  <Icone className={className}>
+    <path d="M12 3 2 20h20z" />
+    <path d="M12 10v4M12 17.5v.01" />
+  </Icone>
+);
+
+const LINHA = "flex w-full items-center gap-2.5 rounded-[14px] px-3 text-left text-[13.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] md:min-h-[36px]";
+
+/** Todos os itens focáveis da lista (data-nav) em volta do elemento atual. */
+function itensDaLista(el: Element | null): HTMLElement[] {
+  const lista = el?.closest("[data-lista]");
+  return lista ? Array.from(lista.querySelectorAll<HTMLElement>("[data-nav]:not([disabled])")) : [];
+}
+
+export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredencial, registrarEsc }: Props) {
+  const [sub, setSub] = useState<Sub>(null);
+  const [skills, setSkills] = useState<Carga<SkillItem>>({ estado: "carregando" });
+  const [conectores, setConectores] = useState<Carga<ConectorSessao>>({ estado: "carregando" });
+  const raiz = useRef<HTMLDivElement>(null);
+  const focarSub = useRef(false);
+
+  // As funções de `dados` podem mudar de identidade a cada render do compositor: lê pelo ref e carrega só ao abrir.
+  const dadosRef = useRef(dados);
+  dadosRef.current = dados;
+  const buscarSkills = useCallback(() => {
+    const carregar = dadosRef.current?.carregarSkills;
+    if (!carregar) return () => {};
+    let vivo = true;
+    setSkills({ estado: "carregando" });
+    carregar().then((itens) => vivo && setSkills({ estado: "ok", itens }), () => vivo && setSkills({ estado: "erro" }));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  const buscarConectores = useCallback((silencioso = false) => {
+    const carregar = dadosRef.current?.carregarConectores;
+    if (!carregar) return () => {};
+    let vivo = true;
+    if (!silencioso) setConectores({ estado: "carregando" });
+    carregar().then((itens) => vivo && setConectores({ estado: "ok", itens }), () => vivo && setConectores({ estado: "erro" }));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  // O menu só existe aberto: cada abertura relê as duas listas (o estado dos conectores muda fora daqui).
+  useEffect(() => buscarSkills(), [buscarSkills]);
+  useEffect(() => buscarConectores(), [buscarConectores]);
+
+  const primeiro = () => raiz.current?.querySelector<HTMLElement>("[data-nav]")?.focus();
+  useEffect(() => {
+    primeiro();
+  }, []);
+
+  // Depois de abrir um submenu pelo teclado, o foco vai ao primeiro item dele; ao voltar, ao item pai.
+  useEffect(() => {
+    if (sub && focarSub.current) {
+      const primeiroDoSub = raiz.current?.querySelector<HTMLElement>("[data-sub] [data-nav]");
+      if (primeiroDoSub) {
+        focarSub.current = false;
+        primeiroDoSub.focus();
+      }
+    }
+  }, [sub, skills.estado, conectores.estado]);
+  const fecharSub = useCallback((): boolean => {
+    if (!sub) return false;
+    const pai = sub;
+    setSub(null);
+    requestAnimationFrame(() => raiz.current?.querySelector<HTMLElement>(`[data-pai="${pai}"]`)?.focus());
+    return true;
+  }, [sub]);
+  useEffect(() => {
+    registrarEsc(fecharSub);
+    return () => registrarEsc(null);
+  }, [fecharSub, registrarEsc]);
+
+  const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
+    const alvo = e.target as HTMLElement;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const itens = itensDaLista(alvo);
+      if (itens.length === 0) return;
+      e.preventDefault();
+      const i = itens.indexOf(alvo.closest("[data-nav]") as HTMLElement);
+      const prox = e.key === "ArrowDown" ? (i + 1) % itens.length : (i - 1 + itens.length) % itens.length;
+      itens[prox]?.focus();
+    } else if (e.key === "ArrowRight" && alvo.dataset.pai) {
+      e.preventDefault();
+      focarSub.current = true;
+      setSub(alvo.dataset.pai as Sub);
+    } else if (e.key === "ArrowLeft" && sub) {
+      e.preventDefault();
+      fecharSub();
+    }
+  };
+
+  const problemas = conectores.estado === "ok" ? conectoresComProblema(conectores.itens) : 0;
+
+  const abrirSub = (qual: Sub, hover = false) => {
+    if (hover && celular) return;
+    setSub(qual);
+  };
+
+  const itemPai = (qual: "skills" | "conectores", icone: ReactNode, rotulo: string, extra?: ReactNode) => (
+    <button
+      type="button"
+      role="menuitem"
+      data-nav
+      data-pai={qual}
+      data-testid={`menu-${qual}`}
+      aria-haspopup="menu"
+      aria-expanded={sub === qual}
+      onClick={() => {
+        if (sub === qual) {
+          raiz.current?.querySelector<HTMLElement>("[data-sub] [data-nav]")?.focus(); // já aberto (pelo mouse): só leva o foco
+          return;
+        }
+        focarSub.current = true;
+        abrirSub(qual);
+      }}
+      onMouseEnter={() => abrirSub(qual, true)}
+      className={cn(LINHA, sub === qual && "bg-muted")}
+    >
+      {icone}
+      <span className="min-w-0 flex-1">{rotulo}</span>
+      {extra}
+      <Seta />
+    </button>
+  );
+
+  // Celular: o submenu ocupa a folha toda, com "Voltar".
+  if (celular && sub) {
+    return (
+      <div ref={raiz} data-testid="menu-anexo" onKeyDown={aoTeclar}>
+        <button type="button" data-testid="menu-voltar" onClick={() => void fecharSub()} className={cn(LINHA, "mb-1 font-medium")} aria-label="Voltar ao menu">
+          <Icone className="h-4 w-4"><path d="m15 6-6 6 6 6" /></Icone>
+          {sub === "skills" ? "Skills" : "Conectores"}
+        </button>
+        <div data-sub data-testid={`submenu-${sub}`}>
+          {sub === "skills" ? (
+            <PainelSkills carga={skills} celular onEscolher={onSkill} onTentar={buscarSkills} />
+          ) : (
+            <PainelConectores carga={conectores} setCarga={setConectores} celular rodando={rodando} dados={dados!} onTentar={() => buscarConectores()} onRecarregar={() => buscarConectores(true)} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={raiz} data-testid="menu-anexo" role="menu" aria-label="Anexar e ferramentas" onKeyDown={aoTeclar}>
+      <div data-lista>
+        <button type="button" role="menuitem" data-nav data-testid="menu-upload" onClick={onUpload} onMouseEnter={() => setSub(null)} className={LINHA}>
+          <IconeClipe />
+          <span className="min-w-0 flex-1">Fazer upload ou adicionar arquivo…</span>
+          {!celular && <kbd className="flex-none font-sans text-[12px] text-muted-foreground">⌘U</kbd>}
+        </button>
+        {onCredencial && (
+          <button type="button" role="menuitem" data-nav data-testid="menu-credencial" onClick={onCredencial} onMouseEnter={() => setSub(null)} title="Senha ou chave vão direto para ~/.config/credenciais, sem passar pelo chat" className={LINHA}>
+            <IconeCadeado />
+            <span className="min-w-0 flex-1">Mandar credencial…</span>
+          </button>
+        )}
+        {dados && (
+          <>
+            <div role="separator" className="my-1 h-px bg-border" />
+            <div className="relative">
+              {itemPai("skills", <IconeSkill />, "Skills")}
+              {!celular && sub === "skills" && (
+                <Flutuante>
+                  <PainelSkills carga={skills} celular={false} onEscolher={onSkill} onTentar={buscarSkills} />
+                </Flutuante>
+              )}
+            </div>
+            <div className="relative">
+              {itemPai(
+                "conectores",
+                <IconeConector />,
+                "Conectores",
+                problemas > 0 && (
+                  <span data-testid="conectores-problema" aria-label={`${problemas} ${problemas === 1 ? "conector com problema" : "conectores com problema"}`} className="inline-flex flex-none items-center gap-1 text-[12px] font-medium text-wait-text">
+                    <Alerta className="h-3.5 w-3.5" />
+                    {problemas}
+                  </span>
+                ),
+              )}
+              {!celular && sub === "conectores" && (
+                <Flutuante>
+                  <PainelConectores carga={conectores} setCarga={setConectores} celular={false} rodando={rodando} dados={dados} onTentar={() => buscarConectores()} onRecarregar={() => buscarConectores(true)} />
+                </Flutuante>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      <p className="px-3 pb-1 pt-1.5 text-[11.5px] text-muted-foreground">Arraste para cá ou cole com ⌘V. Até 20 MB por arquivo.</p>
+    </div>
+  );
+}
+
+/** Submenu ao lado do item pai (desktop). */
+function Flutuante({ children }: { children: ReactNode }) {
+  return (
+    <div data-sub role="menu" className="absolute bottom-0 left-full z-10 ml-1.5 max-h-[360px] w-[300px] overflow-y-auto rounded-[18px] border border-border bg-popover p-1.5 shadow-lg">
+      {children}
+    </div>
+  );
+}
+
+function Estado({ children, erro = false }: { children: ReactNode; erro?: boolean }) {
+  return (
+    <p role={erro ? "alert" : "status"} className={cn("px-3 py-2 text-[12.5px]", erro ? "text-err" : "text-muted-foreground")}>
+      {children}
+    </p>
+  );
+}
+
+function PainelSkills({ carga, celular, onEscolher, onTentar }: { carga: Carga<SkillItem>; celular: boolean; onEscolher: (nome: string) => void; onTentar: () => void }) {
+  const [ajuda, setAjuda] = useState(false);
+  return (
+    <div data-lista aria-busy={carga.estado === "carregando"}>
+      {carga.estado === "carregando" && <Estado>Carregando skills…</Estado>}
+      {carga.estado === "erro" && (
+        <>
+          <Estado erro>Não consegui carregar as skills.</Estado>
+          <button type="button" role="menuitem" data-nav onClick={onTentar} className={LINHA}>Tentar de novo</button>
+        </>
+      )}
+      {carga.estado === "ok" && carga.itens.length === 0 && <Estado>Nenhuma skill encontrada</Estado>}
+      {carga.estado === "ok" &&
+        carga.itens.map((s) => (
+          <button key={`${s.origem}:${s.nome}`} type="button" role="menuitem" data-nav title={s.descricao} onClick={() => onEscolher(s.nome)} className={cn(LINHA, celular && "items-start py-2")}>
+            <span className="mt-px text-muted-foreground"><IconeSkill /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{s.nome}</span>
+              {celular && s.descricao && <span className="line-clamp-2 text-[12px] text-muted-foreground">{s.descricao}</span>}
+            </span>
+          </button>
+        ))}
+      <div role="separator" className="my-1 h-px bg-border" />
+      <button type="button" role="menuitem" data-nav aria-expanded={ajuda} onClick={() => setAjuda((v) => !v)} className={LINHA}>
+        Gerenciar skills
+      </button>
+      {ajuda && <p className="px-3 pb-1.5 text-[12px] text-muted-foreground">As suas ficam em ~/.claude/skills; as do projeto, em .claude/skills dentro da pasta da sessão. Crie ou apague a pasta da skill por lá; a lista se atualiza na próxima vez que abrir este menu.</p>}
+    </div>
+  );
+}
+
+function PainelConectores({
+  carga,
+  setCarga,
+  celular,
+  rodando,
+  dados,
+  onTentar,
+  onRecarregar,
+}: {
+  carga: Carga<ConectorSessao>;
+  setCarga: Dispatch<SetStateAction<Carga<ConectorSessao>>>;
+  celular: boolean;
+  rodando: boolean;
+  dados: MenuMaisDados;
+  onTentar: () => void;
+  onRecarregar: () => void;
+}) {
+  const [ocupados, setOcupados] = useState<Record<string, boolean>>({});
+  const [notas, setNotas] = useState<Record<string, Nota | undefined>>({});
+  const [logins, setLogins] = useState<Record<string, Login | undefined>>({});
+  const [ajuda, setAjuda] = useState(false);
+  const itens = carga.estado === "ok" ? carga.itens : [];
+  const marcar = (id: string, ligado: boolean) =>
+    setCarga((atual) => (atual.estado === "ok" ? { estado: "ok", itens: atual.itens.map((c) => (c.id === id ? { ...c, ligado } : c)) } : atual));
+
+  // Interruptor otimista: vira na hora; se o PUT falhar, volta ao estado anterior e diz por quê.
+  const alternar = async (c: ConectorSessao) => {
+    if (ocupados[c.id]) return;
+    const novo = !c.ligado;
+    marcar(c.id, novo);
+    setOcupados((o) => ({ ...o, [c.id]: true }));
+    setNotas((n) => ({ ...n, [c.id]: undefined }));
+    try {
+      const r = await dados.ligarConector(c.id, novo);
+      if (r.aplica_em === "proximo_turno") setNotas((n) => ({ ...n, [c.id]: { tipo: "ok", texto: "Vale a partir da próxima resposta." } }));
+    } catch {
+      marcar(c.id, c.ligado);
+      setNotas((n) => ({ ...n, [c.id]: { tipo: "erro", texto: `Não consegui ${novo ? "ligar" : "desligar"} ${c.nome}. Tente de novo.` } }));
+    } finally {
+      setOcupados((o) => ({ ...o, [c.id]: false }));
+    }
+  };
+
+  const entrar = async (c: ConectorSessao) => {
+    setLogins((l) => ({ ...l, [c.id]: { passo: "abrindo" } }));
+    setNotas((n) => ({ ...n, [c.id]: undefined }));
+    try {
+      const r = await dados.autenticarConector(c.id);
+      if (r.url && !(await dados.abrirLogin(r.url))) {
+        setNotas((n) => ({ ...n, [c.id]: { tipo: "erro", texto: "Não consegui abrir o navegador. Tente de novo." } }));
+      }
+      setLogins((l) => ({ ...l, [c.id]: { passo: "aguardando", instrucao: r.instrucao } }));
+    } catch {
+      setLogins((l) => ({ ...l, [c.id]: undefined }));
+      setNotas((n) => ({ ...n, [c.id]: { tipo: "erro", texto: `Não consegui iniciar o login de ${c.nome}. Tente de novo.` } }));
+    }
+  };
+  const jaEntrei = (c: ConectorSessao) => {
+    setLogins((l) => ({ ...l, [c.id]: undefined }));
+    onRecarregar();
+  };
+
+  return (
+    <div data-lista aria-busy={carga.estado === "carregando"}>
+      {carga.estado === "carregando" && <Estado>Carregando conectores…</Estado>}
+      {carga.estado === "erro" && (
+        <>
+          <Estado erro>Não consegui carregar os conectores.</Estado>
+          <button type="button" role="menuitem" data-nav onClick={onTentar} className={LINHA}>Tentar de novo</button>
+        </>
+      )}
+      {carga.estado === "ok" && itens.length === 0 && <Estado>Nenhum conector na sua conta</Estado>}
+      {rodando && itens.length > 0 && <p className="px-3 pb-1 text-[11.5px] text-muted-foreground">A sessão está respondendo: a mudança vale a partir da próxima resposta.</p>}
+      {itens.map((c) => {
+        const login = logins[c.id];
+        const nota = notas[c.id];
+        const semLogin = c.estado === "precisa_login";
+        const problema = c.estado !== "ok";
+        return (
+          <div key={c.id} data-testid={`conector-${c.id}`} data-estado={c.estado} className="rounded-[14px] px-3 py-1.5 hover:bg-muted/60">
+            <div className="flex min-h-[36px] items-center gap-2.5 md:min-h-[32px]">
+              <ConectorIcone id={c.id} nome={c.nome} carregar={dados.carregarIcone} />
+              <span className="min-w-0 flex-1 truncate text-[13.5px]">{c.nome}</span>
+              {problema && <span className="flex-none text-wait-text" title={c.aviso}><Alerta /><span className="sr-only">{semLogin ? "Precisa entrar" : "Com problema"}</span></span>}
+              <button
+                type="button"
+                role="switch"
+                data-nav
+                aria-checked={c.ligado}
+                aria-label={c.nome}
+                disabled={ocupados[c.id] || (semLogin && !c.ligado)}
+                onClick={() => void alternar(c)}
+                className={cn("relative flex-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50", celular ? "h-11 w-14" : "h-8 w-11")}
+              >
+                <span aria-hidden="true" className={cn("absolute left-1/2 top-1/2 block h-5 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors", c.ligado ? "bg-primary" : "bg-border")}>
+                  <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-background transition-all", c.ligado ? "left-[18px]" : "left-0.5")} />
+                </span>
+              </button>
+            </div>
+            {problema && c.aviso && <p className="pb-1 pl-[34px] text-[12px] text-wait-text">{c.aviso}</p>}
+            {semLogin && !login && (
+              <div className="pb-1 pl-[34px]">
+                <button type="button" data-nav onClick={() => void entrar(c)} className="min-h-[44px] rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">
+                  Entrar
+                </button>
+              </div>
+            )}
+            {login?.passo === "abrindo" && <p role="status" className="pb-1 pl-[34px] text-[12px] text-muted-foreground">Abrindo o login…</p>}
+            {login?.passo === "aguardando" && (
+              <div className="pb-1 pl-[34px]">
+                <p className="pb-1 text-[12px] text-muted-foreground">{login.instrucao}</p>
+                <button type="button" data-nav onClick={() => jaEntrei(c)} className="min-h-[44px] rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">
+                  Já entrei
+                </button>
+              </div>
+            )}
+            {nota && <p role={nota.tipo === "erro" ? "alert" : "status"} className={cn("pb-1 pl-[34px] text-[12px]", nota.tipo === "erro" ? "text-err" : "text-muted-foreground")}>{nota.texto}</p>}
+          </div>
+        );
+      })}
+      <div role="separator" className="my-1 h-px bg-border" />
+      <button type="button" role="menuitem" data-nav aria-expanded={ajuda} onClick={() => setAjuda((v) => !v)} className={LINHA}>
+        Gerenciar conectores
+      </button>
+      {ajuda && <p className="px-3 pb-1.5 text-[12px] text-muted-foreground">Os conectores vêm da sua conta do Claude (claude.ai › Conectores), dos seus servidores MCP e do .mcp.json do projeto. Todos começam desligados em cada sessão; adicione ou remova por lá e reabra este menu.</p>}
+    </div>
+  );
+}

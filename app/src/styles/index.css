@@ -1,0 +1,373 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Geist";
+  src: url("../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme inline {
+  --font-sans: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-popover: hsl(var(--popover));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-ring: hsl(var(--ring));
+  --color-run: hsl(var(--run));
+  --color-run-suave: hsl(var(--run-suave));
+  --color-wait: hsl(var(--wait));
+  --color-wait-text: hsl(var(--wait-text));
+  --color-done: hsl(var(--done));
+  --color-err: hsl(var(--err));
+  --color-idle: hsl(var(--idle));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: "Geist", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-x: hidden;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+/* Em @layer base para os utilitários (outline-none, focus-visible:*) a sobreporem. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+.scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+/* Animações (plano 25): só transform e opacity (compositor); tempos e easing em tokens.css.
+   Nunca dentro do terminal (.xterm) nem no que muda a cada mensagem. */
+@keyframes podium-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes podium-entra {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes podium-sai {
+  from {
+    opacity: 1;
+    transform: translateX(0) scaleY(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-8px) scaleY(0.96);
+  }
+}
+@keyframes podium-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes podium-pop-sai {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes podium-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes podium-fade-sai {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes podium-aviso {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes podium-aviso-sai {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes podium-barra {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes podium-anel {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+@keyframes podium-brilho {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes podium-gira {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pulse {
+  animation: podium-pulse 2.4s ease-in-out infinite;
+}
+.anim-entra {
+  animation: podium-entra var(--dur-lenta) var(--ease-podium) both;
+}
+.anim-sai {
+  animation: podium-sai var(--dur-saida) var(--ease-podium) both;
+  transform-origin: top;
+  pointer-events: none;
+}
+.anim-pop {
+  animation: podium-pop var(--dur-media) var(--ease-podium) both;
+}
+.anim-pop-sai {
+  animation: podium-pop-sai var(--dur-saida) var(--ease-podium) both;
+  pointer-events: none;
+}
+.anim-fade {
+  animation: podium-fade var(--dur-media) var(--ease-podium) both;
+}
+.anim-fade-sai {
+  animation: podium-fade-sai var(--dur-saida) var(--ease-podium) both;
+  pointer-events: none;
+}
+.anim-aviso {
+  animation: podium-aviso var(--dur-lenta) var(--ease-podium) both;
+}
+.anim-aviso-sai {
+  animation: podium-aviso-sai var(--dur-saida) var(--ease-podium) both;
+  pointer-events: none;
+}
+.anim-barra {
+  animation: podium-barra 8s linear both;
+  transform-origin: left;
+}
+.anim-destaque {
+  position: relative;
+}
+.anim-destaque::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: hsl(var(--wait));
+  pointer-events: none;
+  animation: podium-anel var(--dur-lenta) var(--ease-podium) 1 both;
+}
+.anim-destaque-item {
+  animation: podium-entra var(--dur-lenta) var(--ease-podium) both;
+}
+.anim-destaque-item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: hsl(var(--primary) / 0.14);
+  pointer-events: none;
+  animation: podium-brilho var(--dur-lenta) var(--ease-podium) 1 both;
+}
+.anim-spin {
+  animation: podium-gira 700ms linear infinite;
+}
+.anim-skeleton {
+  animation: podium-skeleton 1.4s ease-in-out infinite;
+}
+@keyframes podium-skeleton {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+/* Movimento reduzido (sistema ou ajuste "Animações: reduzidas"): fica só a troca de estado, sem movimento. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-animacoes="ligadas"]) .pulse,
+  :root:not([data-animacoes="ligadas"]) .anim-entra,
+  :root:not([data-animacoes="ligadas"]) .anim-sai,
+  :root:not([data-animacoes="ligadas"]) .anim-pop,
+  :root:not([data-animacoes="ligadas"]) .anim-pop-sai,
+  :root:not([data-animacoes="ligadas"]) .anim-fade,
+  :root:not([data-animacoes="ligadas"]) .anim-fade-sai,
+  :root:not([data-animacoes="ligadas"]) .anim-aviso,
+  :root:not([data-animacoes="ligadas"]) .anim-aviso-sai,
+  :root:not([data-animacoes="ligadas"]) .anim-barra,
+  :root:not([data-animacoes="ligadas"]) .anim-destaque::after,
+  :root:not([data-animacoes="ligadas"]) .anim-destaque-item,
+  :root:not([data-animacoes="ligadas"]) .anim-destaque-item::after,
+  :root:not([data-animacoes="ligadas"]) .anim-skeleton,
+  :root:not([data-animacoes="ligadas"]) .anim-spin {
+    animation: none !important;
+  }
+  :root:not([data-animacoes="ligadas"]) .anim-barra,
+  :root:not([data-animacoes="ligadas"]) .anim-destaque::after,
+  :root:not([data-animacoes="ligadas"]) .anim-destaque-item::after {
+    display: none;
+  }
+  :root:not([data-animacoes="ligadas"]) *,
+  :root:not([data-animacoes="ligadas"]) *::before,
+  :root:not([data-animacoes="ligadas"]) *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+:root[data-animacoes="reduzidas"] .pulse,
+:root[data-animacoes="reduzidas"] .anim-entra,
+:root[data-animacoes="reduzidas"] .anim-sai,
+:root[data-animacoes="reduzidas"] .anim-pop,
+:root[data-animacoes="reduzidas"] .anim-pop-sai,
+:root[data-animacoes="reduzidas"] .anim-fade,
+:root[data-animacoes="reduzidas"] .anim-fade-sai,
+:root[data-animacoes="reduzidas"] .anim-aviso,
+:root[data-animacoes="reduzidas"] .anim-aviso-sai,
+:root[data-animacoes="reduzidas"] .anim-barra,
+:root[data-animacoes="reduzidas"] .anim-destaque::after,
+:root[data-animacoes="reduzidas"] .anim-destaque-item,
+:root[data-animacoes="reduzidas"] .anim-destaque-item::after,
+:root[data-animacoes="reduzidas"] .anim-skeleton,
+:root[data-animacoes="reduzidas"] .anim-spin {
+  animation: none !important;
+}
+:root[data-animacoes="reduzidas"] .anim-barra,
+:root[data-animacoes="reduzidas"] .anim-destaque::after,
+:root[data-animacoes="reduzidas"] .anim-destaque-item::after {
+  display: none;
+}
+:root[data-animacoes="reduzidas"] *,
+:root[data-animacoes="reduzidas"] *::before,
+:root[data-animacoes="reduzidas"] *::after {
+  transition-duration: 0.01ms !important;
+}
+
+/* xterm 6 pinta o viewport de preto por padrão; o fundo do tema vem do elemento rolável. */
+.xterm .xterm-viewport {
+  background-color: transparent;
+}
+
+/* ===== Chat (plano 67B) ===== */
+/* Markdown das respostas: só o que o agente escreve; links e imagens são tratados no componente (sem HTML cru). */
+.cx-md > :first-child { margin-top: 0; }
+.cx-md > :last-child { margin-bottom: 0; }
+.cx-md p { margin: 0.6em 0; overflow-wrap: anywhere; }
+.cx-md ul, .cx-md ol { margin: 0.6em 0; padding-left: 1.4em; }
+.cx-md ul { list-style: disc; }
+.cx-md ol { list-style: decimal; }
+.cx-md li { margin: 0.2em 0; }
+.cx-md li > p { margin: 0.2em 0; }
+.cx-md h1, .cx-md h2, .cx-md h3, .cx-md h4 { margin: 1em 0 0.4em; font-weight: 600; line-height: 1.3; }
+.cx-md h1 { font-size: 1.25em; }
+.cx-md h2 { font-size: 1.15em; }
+.cx-md h3, .cx-md h4 { font-size: 1.05em; }
+.cx-md blockquote { margin: 0.6em 0; padding-left: 0.9em; border-left: 3px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); }
+.cx-md hr { margin: 1em 0; border: 0; border-top: 1px solid hsl(var(--border)); }
+.cx-md :not(pre) > code { padding: 0.1em 0.4em; border-radius: 6px; background: hsl(var(--muted)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; overflow-wrap: anywhere; }
+.cx-md a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+.cx-md img { max-width: 100%; height: auto; border-radius: 12px; }
+.cx-tabela-wrap { margin: 0.8em 0; overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: 14px; }
+.cx-md table { width: 100%; border-collapse: collapse; font-size: 0.93em; }
+.cx-md th, .cx-md td { padding: 0.4em 0.8em; text-align: left; border-bottom: 1px solid hsl(var(--border)); }
+.cx-md tr:last-child td { border-bottom: 0; }
+.cx-md th { font-weight: 600; background: hsl(var(--muted)); }
+
+/* Cursor do streaming. */
+.cx-cursor { display: inline-block; width: 0.5em; height: 1.05em; margin-left: 2px; vertical-align: text-bottom; border-radius: 2px; background: hsl(var(--primary)); animation: cx-pisca 1s steps(2, start) infinite; }
+@keyframes cx-pisca { to { visibility: hidden; } }
+:root[data-animacoes="reduzidas"] .cx-cursor { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cx-cursor { animation: none; } }
+
+/* Plano 88 (H): "Pensando…" com um brilho que desliza pelo texto. Sem animação com prefers-reduced-motion ou animações reduzidas. */
+.cx-pensando { background: linear-gradient(90deg, hsl(var(--muted-foreground)) 0%, hsl(var(--muted-foreground)) 35%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 65%, hsl(var(--muted-foreground)) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cx-brilho 1.8s linear infinite; }
+@keyframes cx-brilho { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+:root[data-animacoes="reduzidas"] .cx-pensando { animation: none; background: none; color: hsl(var(--muted-foreground)); }
+@media (prefers-reduced-motion: reduce) { .cx-pensando { animation: none; background: none; color: hsl(var(--muted-foreground)); } }
+
+/* Conversa longa: o navegador pula o layout do que está fora da tela. */
+.cx-item { content-visibility: auto; contain-intrinsic-size: auto 80px; }
+
+/* Realce de código (highlight.js) com os tokens do tema, claro e escuro. */
+.hljs { color: hsl(var(--foreground)); }
+.hljs-comment, .hljs-quote { color: hsl(var(--muted-foreground)); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-meta .hljs-keyword { color: hsl(var(--primary)); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string { color: hsl(var(--run)); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-attribute { color: hsl(var(--wait-text)); }
+.hljs-title, .hljs-title.function_, .hljs-section, .hljs-name, .hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: hsl(var(--done)); }
+.hljs-deletion, .hljs-selector-id { color: hsl(var(--err)); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }

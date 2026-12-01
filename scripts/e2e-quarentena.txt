@@ -1,0 +1,3 @@
+# Quarentena do e2e (plano 56). Meta: vazia.
+# Formato: spec | teste (trecho do título) | motivo | data (AAAA-MM-DD) | plano dono
+# Teste listado aqui que falhar aparece no preflight mas não barra; falha fora desta lista barra o preflight.

@@ -1,0 +1,91 @@
+{
+  "version": "2026-11-30",
+  "unidade": "US$ por milhão de tokens",
+  "cache_1h_multiplicador_da_entrada": 2,
+  "fonte": "tabela mantida à mão com os preços de lista de 28/11/2026; ao surgir modelo novo, edite este arquivo ou aponte PODIUM_PRICES para o seu. Modelo fora da tabela fica sem preço (custo 0 e alerta modelo_sem_preco), nunca com preço inventado. Esta tabela também é o catálogo de modelos da API (GET /v1/models): agente, rótulo, janela de contexto e ordem na lista; o app não guarda lista própria. Modelo com sem_preco=true aparece na lista, mas fica sem custo.",
+  "fonte_esforcos": "Níveis de esforço por modelo (campo 'esforcos'; ausente = low, medium, high, xhigh). Claude: capabilities.effort de GET https://api.anthropic.com/v1/models (Models API oficial), consultado em 30/11/2026: claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 e claude-haiku-5-5 aceitam low, medium, high, xhigh e max (Sonnet 5.5 ACEITA max; só os 4.x antigos, como claude-sonnet-4-6, não aceitam xhigh, e o claude-opus-4-5 não aceita xhigh nem max). Teste real com 'claude -p --effort max|xhigh' nos 3 modelos 5.5 não deu erro. Codex: supported_reasoning_levels de ~/.codex/models_cache.json (codex-cli 0.172.0): gpt-6.2-astra lista low, medium, high, xhigh, max e ainda 'ultra', que o Podium não oferece. Ao entrar modelo novo, confira a fonte antes de declarar.",
+  "modelos": {
+    "claude-sonnet-5-5": {
+      "agente": "claude",
+      "rotulo": "Sonnet 5.5",
+      "contexto": 200000,
+      "ordem": 2,
+      "in": 2,
+      "out": 10,
+      "cache_write_5m": 2.5,
+      "cache_read": 0.1,
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "claude-opus-5-5": {
+      "agente": "claude",
+      "rotulo": "Opus 5.5",
+      "contexto": 200000,
+      "ordem": 1,
+      "in": 4,
+      "out": 20,
+      "cache_write_5m": 5,
+      "cache_read": 0.2,
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "claude-haiku-5-5": {
+      "agente": "claude",
+      "rotulo": "Haiku 5.5",
+      "contexto": 200000,
+      "ordem": 3,
+      "in": 0.1,
+      "out": 0.5,
+      "cache_write_5m": 0.125,
+      "cache_read": 0.01,
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "claude-fable-5-2": {
+      "agente": "claude",
+      "rotulo": "Fable 5.2",
+      "contexto": 200000,
+      "ordem": 4,
+      "in": 8,
+      "out": 40,
+      "cache_write_5m": 10,
+      "cache_read": 0.2,
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "gpt-6.2-astra": {
+      "agente": "codex",
+      "rotulo": "GPT 6.2 Astra",
+      "contexto": 0,
+      "ordem": 10,
+      "sem_preco": true,
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    }
+  }
+}

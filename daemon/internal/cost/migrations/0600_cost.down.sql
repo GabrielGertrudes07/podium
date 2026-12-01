@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS cost_alias;
+DROP TABLE IF EXISTS cost_meta;
+DROP TABLE IF EXISTS cost_quota_snapshot;
+DROP TABLE IF EXISTS cost_quota;
+DROP TABLE IF EXISTS cost_title;
+DROP TABLE IF EXISTS cost_link;
+DROP TABLE IF EXISTS cost_skip;
+DROP TABLE IF EXISTS cost_file;
+DROP TABLE IF EXISTS cost_message;

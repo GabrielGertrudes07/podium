@@ -1,0 +1,470 @@
+<title>Mesa de Agentes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+/* Tokens no padrão shadcn (variáveis HSL) mapeados no Tailwind. Componentes abaixo seguem a anatomia shadcn: Button, Badge, Tabs, Popover, ContextMenu, Card. */
+tailwind.config={theme:{extend:{
+  fontFamily:{sans:['Geist','system-ui','sans-serif'],mono:['Geist Mono','ui-monospace','monospace']},
+  colors:{background:'hsl(var(--background))',foreground:'hsl(var(--foreground))',card:'hsl(var(--card))',popover:'hsl(var(--popover))',
+    primary:{DEFAULT:'hsl(var(--primary))',foreground:'hsl(var(--primary-foreground))'},muted:{DEFAULT:'hsl(var(--muted))',foreground:'hsl(var(--muted-foreground))'},
+    border:'hsl(var(--border))',ring:'hsl(var(--ring))',run:'hsl(var(--run))',wait:'hsl(var(--wait))',done:'hsl(var(--done))',err:'hsl(var(--err))',idle:'hsl(var(--idle))'}}}}
+</script>
+<style>
+:root{--background:240 10% 5%;--foreground:0 0% 96%;--card:240 8% 8.5%;--popover:240 8% 11%;--primary:236 92% 74%;--primary-foreground:240 20% 8%;
+  --muted:240 6% 14%;--muted-foreground:240 5% 63%;--border:240 6% 17%;--ring:236 92% 74%;--run:152 55% 52%;--wait:38 92% 60%;--done:217 91% 66%;--err:0 80% 66%;--idle:240 5% 40%;color-scheme:dark}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--background:240 12% 94%;--foreground:240 10% 10%;--card:0 0% 100%;--popover:0 0% 100%;--primary:236 70% 52%;--primary-foreground:0 0% 100%;
+  --muted:240 10% 95%;--muted-foreground:240 5% 42%;--border:240 8% 88%;--ring:236 70% 52%;--run:152 60% 32%;--wait:32 90% 40%;--done:217 80% 46%;--err:0 70% 48%;--idle:240 5% 62%;color-scheme:light}}
+:root[data-theme="light"]{--background:240 12% 94%;--foreground:240 10% 10%;--card:0 0% 100%;--popover:0 0% 100%;--primary:236 70% 52%;--primary-foreground:0 0% 100%;
+  --muted:240 10% 95%;--muted-foreground:240 5% 42%;--border:240 8% 88%;--ring:236 70% 52%;--run:152 60% 32%;--wait:32 90% 40%;--done:217 80% 46%;--err:0 70% 48%;--idle:240 5% 62%;color-scheme:light}
+body{background:hsl(var(--background));color:hsl(var(--foreground));font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid hsl(var(--ring));outline-offset:2px}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:hsl(var(--border)) transparent}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9999px;font-weight:500;transition:background .15s,transform .1s}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:hsl(var(--primary));color:hsl(var(--primary-foreground));padding:6px 14px}
+.btn-ghost{padding:6px 12px;color:hsl(var(--muted-foreground))}.btn-ghost:hover{background:hsl(var(--muted));color:hsl(var(--foreground))}
+.btn-outline{padding:5px 12px;border:1px solid hsl(var(--border))}.btn-outline:hover{background:hsl(var(--muted))}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:9999px;border:1px solid hsl(var(--border));padding:1px 8px;font-size:11px;font-weight:500;color:hsl(var(--muted-foreground));white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:9999px;flex:none;background:hsl(var(--idle))}
+.dot.run{background:hsl(var(--run))}.dot.wait{background:hsl(var(--wait))}.dot.done{background:hsl(var(--done))}.dot.err{background:hsl(var(--err))}
+kbd{font:11px 'Geist Mono',monospace;border:1px solid hsl(var(--border));border-radius:6px;padding:0 5px;color:hsl(var(--muted-foreground))}
+.menu-i{display:flex;width:100%;align-items:center;gap:8px;border-radius:12px;padding:7px 10px;text-align:left}
+.menu-i:hover:not(:disabled){background:hsl(var(--muted))}.menu-i:disabled{opacity:.45;cursor:not-allowed}
+.msg-u{align-self:flex-end;background:hsl(var(--primary));color:hsl(var(--primary-foreground));border-radius:20px 20px 6px 20px;padding:8px 14px;max-width:80%}
+.msg-a{max-width:92%}
+.msg-t{align-self:flex-start;border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:14px;padding:5px 12px;font:12px 'Geist Mono',monospace;color:hsl(var(--muted-foreground))}
+.msg-t b{color:hsl(var(--primary));font-weight:500}
+.msg-ok{align-self:flex-start;color:hsl(var(--run));font-size:12px}
+.tab{padding:6px 14px;border-radius:9999px;color:hsl(var(--muted-foreground));font-weight:500}
+.tab[aria-selected="true"]{background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 1px 3px #0004}
+.diff-a{color:hsl(var(--run))}.diff-r{color:hsl(var(--err))}
+#rail{writing-mode:vertical-rl;transform:rotate(180deg)}
+</style>
+
+<p class="mx-auto mb-2 max-w-[1320px] text-[12px] text-muted-foreground">Mockup v2 navegável. Clique numa executora à direita para expandir. Botão direito numa sessão à esquerda. Sino no topo para aprovações. <kbd>V</kbd> alterna a área, <kbd>Esc</kbd> volta.</p>
+
+<div id="app" class="mx-auto flex max-w-[1320px] flex-col gap-3">
+  <header id="top" class="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2">
+    <div class="flex items-center gap-2 font-semibold"><span class="grid h-7 w-7 place-items-center rounded-xl bg-primary text-primary-foreground" id="logo"></span>Mesa de Agentes</div>
+    <nav class="ml-3 inline-flex gap-1 rounded-full bg-muted p-1" role="tablist"><button class="tab text-[12px]" role="tab" data-view="sessoes" aria-selected="true">Sessões</button><button class="tab text-[12px]" role="tab" data-view="hist" aria-selected="false">Histórico</button><button class="tab text-[12px]" role="tab" data-view="dash" aria-selected="false">Dashboard</button></nav>
+    <button class="btn btn-outline ml-2 text-[12px]" data-pal>Buscar <kbd>⌘K</kbd></button>
+    <span class="flex-1"></span>
+    <div class="relative">
+      <button id="bell" class="btn btn-outline relative" aria-haspopup="true"><span id="bellIc"></span><span id="bellTxt">Nada pendente</span></button>
+      <div id="pop" class="absolute right-0 top-full z-30 mt-2 hidden w-[380px] max-w-[88vw] rounded-3xl border border-border bg-popover p-2 shadow-2xl"></div>
+    </div>
+    <span class="badge" id="todayCost" title="Gasto de hoje em todas as sessões"></span>
+    <div class="flex items-center gap-3 rounded-full bg-muted py-1 pl-1 pr-4">
+      <span class="grid h-7 w-7 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground" id="acInit">G</span>
+      <div class="leading-tight"><div class="text-[12px] font-medium" id="acName">principal</div>
+        <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">5h<span class="h-1 w-10 overflow-hidden rounded-full bg-border"><i id="m5" class="block h-full rounded-full bg-primary" style="width:62%"></i></span><span id="m5t">62%</span></div></div>
+    </div>
+  </header>
+
+  <div id="stage" class="flex gap-3" style="height:clamp(600px,calc(100vh - 118px),780px)">
+    <aside id="left" class="flex w-[272px] flex-none flex-col rounded-[28px] border border-border bg-card">
+      <div class="flex items-center justify-between px-4 pb-2 pt-4"><span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Sessões</span><button class="btn btn-primary !py-1 text-[12px]" id="newBtn">+ Nova</button></div>
+      <div id="filters" class="mx-3 mb-2 flex gap-1 rounded-full bg-muted p-1" role="tablist"></div>
+      <div id="leftList" class="scroll min-h-0 flex-1 px-2 pb-3"></div>
+    </aside>
+
+    <main id="mid" class="relative flex min-w-0 flex-1">
+      <section id="orq" class="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border bg-card">
+        <div id="orqBody" class="flex min-h-0 flex-1 flex-col"></div>
+        <button id="rail" class="absolute inset-0 flex items-center justify-center gap-2 opacity-0" style="pointer-events:none" aria-label="Voltar para a orquestradora">
+          <span id="railTxt" class="text-[13px] font-medium"></span></button>
+      </section>
+      <section id="exec" class="absolute hidden flex-col overflow-hidden border border-border bg-card" style="left:0;top:0;border-radius:28px"></section>
+    </main>
+
+    <aside id="right" class="flex w-[318px] flex-none flex-col rounded-[28px] border border-border bg-card">
+      <div class="flex items-center justify-between px-4 pb-2 pt-4"><span id="rTitle" class="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Executoras</span><span id="rSum" class="text-[11px] text-muted-foreground"></span></div>
+      <div id="rightList" class="scroll min-h-0 flex-1 px-3 pb-3"></div>
+    </aside>
+  </div>
+</div>
+
+<div id="dash" class="mx-auto mt-3 hidden max-w-[1320px]"></div>
+<div id="histv" class="mx-auto mt-3 hidden max-w-[1320px]"></div>
+<div id="pal" class="fixed inset-0 z-50 hidden"><div id="palBg" class="absolute inset-0 bg-black/60"></div><div class="absolute inset-x-0 top-[12vh] mx-auto w-[560px] max-w-[94vw]"><div id="palCard" class="overflow-hidden rounded-3xl border border-border bg-popover shadow-2xl"><input id="palIn" autocomplete="off" placeholder="Buscar sessão ou ação…" class="h-12 w-full border-b border-border bg-transparent px-5 text-foreground placeholder:text-muted-foreground"><div id="palList" class="scroll max-h-[50vh] p-2"></div></div></div></div>
+<div id="sum" class="fixed inset-0 z-40 hidden"><div id="sumBg" class="absolute inset-0 bg-black/60"></div>
+  <div class="absolute inset-0 grid place-items-center p-4" style="pointer-events:none"><div id="sumCard" role="dialog" aria-label="Resumo da sessão" class="flex max-h-[86vh] w-[760px] max-w-full flex-col rounded-[28px] border border-border bg-popover shadow-2xl" style="pointer-events:auto"><div id="sumBody" class="scroll min-h-0 flex-1 p-6"></div></div></div></div>
+<div id="ctx" class="fixed z-50 hidden w-[250px] rounded-3xl border border-border bg-popover p-1.5 shadow-2xl"></div>
+<div id="toast" class="fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 rounded-full border border-border bg-popover px-4 py-2 shadow-2xl"></div>
+
+<script>
+var IC={
+ network:'<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+ bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+ x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',left:'<path d="m15 18-6-6 6-6"/>',right:'<path d="m9 18 6-6-6-6"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+ info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+ spark:'<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+ branch:'<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'};
+function ic(n,c){return '<svg class="'+(c||"h-4 w-4")+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+IC[n]+'</svg>'}
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+var ST={run:"rodando",wait:"esperando você",done:"terminou",idle:"parada",err:"erro"};
+
+var S={
+ orqA:{t:"Revisão pós-Core",area:"trabalho",acct:"trabalho",orq:true,st:"run",sub:"Plano 04, quatro frentes",git:"main · limpo",
+  log:[["u","Revisa o plano 04 do Core e delega cada frente."],["a","Li o REVISAO-CORE/README. São quatro frentes independentes. Vou delegar e acompanhar, sem executar nada aqui."],["t","<b>criar_sessao</b> · migrations → 04a"],["t","<b>criar_sessao</b> · testes de contrato → 04b"],["t","<b>criar_sessao</b> · deploy do Painel → 04c"],["t","<b>criar_sessao</b> · documentação → 04d"],["a","A 04c pediu aprovação para subir um container. A 04d já terminou."]],
+  kids:[
+   {t:"04a · migrations",st:"run",ag:"Claude",git:"core/04a",ci:"sem PR",cost:"US$ 0,84",time:"14 min",goal:"Criar a migration 0041 com índice em pedidos(loja_id, criado_em), com rollback e teste primeiro.",
+    plan:[["Teste vermelho da migration","ok"],["Escrever 0041_up e 0041_down","doing"],["Rodar contra cópia do banco","todo"],["Abrir PR","todo"]],
+    diff:["+ CREATE INDEX CONCURRENTLY idx_pedidos_loja_criado","+   ON pedidos (loja_id, criado_em);","- -- TODO indice","  -- rollback em 0041_down.sql"],
+    log:[["u","Plano 04a: migration do índice de pedidos. Teste vermelho primeiro."],["a","Escrevi o teste que falha sem o índice. Agora a migration up/down."],["t","<b>Edit</b> db/migrations/0041_up.sql"],["a","Up pronto. Falta o down e rodar numa cópia do banco."]]},
+   {t:"04b · testes de contrato",st:"run",ag:"Claude",git:"core/04b",ci:"CI verde · PR #812",cost:"US$ 0,31",time:"9 min",goal:"Cobrir os contratos do webhook do ERP com casos de timeout, 429 e repetição.",
+    plan:[["Mapear contratos","ok"],["Casos de 429 e timeout","ok"],["Caso de webhook repetido","doing"],["Revisar com a orquestradora","todo"]],
+    diff:["+ it('ignora webhook repetido (idempotência)', ...)","+ it('recua com backoff no 429', ...)"],
+    log:[["u","Plano 04b: testes de contrato do ERP."],["a","Dois casos prontos e verdes. Estou no teste de webhook repetido."],["t","<b>Bash</b> go test ./contratos/..."],["ok","14 testes passando"]]},
+   {t:"04c · deploy do Painel",st:"wait",need:true,cmd:"docker compose up -d painel",risk:"médio",prev:"Sobe 1 container em homologação. Reversível com docker compose down.",ag:"Claude",git:"core/04c",ci:"sem PR",cost:"US$ 0,12",time:"4 min",goal:"Subir a nova imagem do Painel em homologação e provar que o símbolo está no ar.",
+    plan:[["Portão: o que sobe e migrations","ok"],["docker compose up -d painel","doing"],["Provar símbolo no ar","todo"]],
+    diff:["  image: painel/painel:v3.14.1","- replicas: 2","+ replicas: 1"],
+    log:[["u","Plano 04c: deploy do Painel em homologação."],["a","Portão conferido. Para continuar preciso rodar: docker compose up -d painel. Aprova?"]]},
+   {t:"04d · documentação",st:"done",ag:"Codex",git:"core/04d",ci:"CI verde · PR #813",cost:"US$ 0,05",time:"6 min",goal:"Atualizar README e runbook do Core com as migrations novas.",
+    plan:[["Atualizar README","ok"],["Atualizar runbook","ok"],["Abrir PR","ok"]],diff:["+ ## Migration 0041","+ Rollback: aplicar 0041_down.sql."],
+    log:[["u","Plano 04d: documentar."],["a","Dois arquivos atualizados, PR #813 aberto."],["ok","pronto"]]}]},
+ orqB:{t:"Câmeras da Filial A",area:"trabalho",acct:"trabalho",orq:true,st:"wait",sub:"Detector da loja 2",git:"main · limpo",
+  log:[["u","Conferir o detector da loja 2 e comparar com a Iguatemi."],["a","Duas frentes: leitura no PC da loja e comparação de contagem."],["t","<b>criar_sessao</b> · ssh pc, ler detector → br1"],["t","<b>criar_sessao</b> · comparar contagem 25/11 → br2"],["a","A br1 precisa de uma credencial que não tenho. Aguardando você."]],
+  kids:[
+   {t:"br1 · detector no PC",st:"wait",need:true,cmd:"ssh pc   # pede senha",risk:"alto",prev:"Acessa o PC da loja de Filial A. Precisa de credencial que não está no cofre.",ag:"Claude",git:"sem repositório",ci:"sem PR",cost:"US$ 0,09",time:"3 min",goal:"Ler o estado do detector no PC de Filial A e listar câmeras ativas.",
+    plan:[["Conectar por SSH","doing"],["Ler logs do detector","todo"]],diff:[],log:[["u","br1: ler o detector no pc de Filial A."],["a","O ssh pede senha e não achei a chave no cofre. Preciso que você libere o acesso."]]},
+   {t:"br2 · comparar contagem",st:"run",ag:"Claude",git:"contador-de-fluxo/br2",ci:"sem PR",cost:"US$ 0,22",time:"11 min",goal:"Cruzar o CSV de 25/11 da loja 2 com a central.",
+    plan:[["Baixar CSV","ok"],["Cruzar por hora","doing"],["Montar tabela","todo"]],diff:["+ cruzar.py"],log:[["u","br2: cruzar contagem."],["a","CSV baixado. Cruzando por hora."]]}]},
+ orqC:{t:"Plataforma de agentes",area:"pessoal",acct:"principal",orq:true,st:"run",sub:"Esta conversa",git:"sem git",
+  log:[["u","Quero uma plataforma própria para orquestrar meus agentes."],["a","Decidido: app Electron, daemon em Go com PTY próprio, Claude Code e Codex, remoto previsto."],["a","Falta a sua aprovação do mockup para eu criar o repositório."]],kids:[]},
+ solo3:{t:"Importar clientes do ERP",area:"pessoal",acct:"pessoal",orq:false,req:true,st:"wait",sub:"Pede para orquestrar",git:"main · limpo",
+  log:[["u","Importa os clientes do ERP, valida CPF/CNPJ, cria o relatório de duplicados, ajusta o cadastro da loja, e atualiza a planilha da base. Tudo isso hoje."],["a","São cinco frentes independentes e uma delas mexe em dado de terceiro. Executar tudo aqui deixa a conversa pesada e sem revisão."]],kids:[]},
+ solo1:{t:"Login do contador-de-fluxo",area:"pessoal",acct:"pessoal",orq:false,st:"idle",sub:"Sessão normal",git:"main · sujo",
+  log:[["u","O login do contador-de-fluxo não aceita a senha nova."],["a","Vou resetar pelo script e conferir o hash PBKDF2."],["ok","senha atualizada e login validado"]],kids:[]},
+ solo2:{t:"Roteiro do vídeo curto",area:"pessoal",acct:"pessoal",orq:false,st:"done",sub:"Terminou há 12 min",git:"historia-torta · limpo",
+  log:[["u","Roteiro de 45 s sobre o um banco."],["a","Roteiro salvo em esforcos/roteiro-v2.md, com gancho nos 3 primeiros segundos."],["ok","pronto"]],kids:[]}
+};
+var order=["orqA","orqB","orqC","solo3","solo1","solo2"];
+/* modelo, esforço, tokens (mil) e gasto em US$ de cada sessão. Dados de exemplo. */
+var META={
+ orqA:{m:"Opus 5.5",e:"high",tok:412,c:3.92,kids:[{m:"Sonnet 5.5",e:"medium",tok:318,c:0.84},{m:"Sonnet 5.5",e:"medium",tok:121,c:0.31},{m:"Sonnet 5.5",e:"low",tok:44,c:0.12},{m:"GPT-6.2-Astra",e:"medium",tok:19,c:0.05}]},
+ orqB:{m:"Opus 5.5",e:"xhigh",tok:268,c:2.47,kids:[{m:"Sonnet 5.5",e:"medium",tok:36,c:0.09},{m:"Haiku 5.5",e:"low",tok:88,c:0.22}]},
+ orqC:{m:"Sonnet 5.5",e:"high",tok:1240,c:2.1,kids:[]},
+ solo3:{m:"Sonnet 5.5",e:"medium",tok:95,c:0.38,kids:[]},
+ solo1:{m:"Haiku 5.5",e:"low",tok:42,c:0.04,kids:[]},
+ solo2:{m:"Sonnet 5.5",e:"medium",tok:77,c:0.29,kids:[]}};
+order.forEach(function(k){var m=META[k],s=S[k];s.m=m.m;s.e=m.e;s.tok=m.tok;s.c=m.c;s.kids.forEach(function(c,i){var q=m.kids[i];c.m=q.m;c.e=q.e;c.tok=q.tok;c.c=q.c})});
+function agGlyph(a,c){var cx=c||"h-4 w-4";return a==="Codex"?'<svg class="'+cx+'" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>':'<svg class="'+cx+'" viewBox="0 0 24 24" fill="#d97757" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>'}
+function agIc(a){return '<span class="grid h-7 w-7 flex-none place-items-center rounded-full border border-border bg-muted" title="'+(a==="Codex"?"Codex (OpenAI)":"Claude Code (Anthropic)")+'" aria-label="'+a+'">'+agGlyph(a)+'</span>'}
+function money(n){return "US$ "+n.toFixed(2).replace(".",",")}
+function tk(n){return n>=1000?(n/1000).toFixed(1).replace(".",",")+"M":n+"k"}
+function kidsCost(x){return x.kids.reduce(function(a,c){return a+c.c},0)}
+function total(x){return x.c+kidsCost(x)}
+function costTip(x){return x.kids.length?"Própria "+money(x.c)+" · "+x.kids.length+" executoras "+money(kidsCost(x))+" · total "+money(total(x)):"Gasto "+money(x.c)}
+var cur="orqA",area="todas",openKid=null,tab="chat",busy=false,RAIL=64,GAP=12;
+var tabs=[["resumo","Resumo"],["plano","Plano"],["mudancas","Mudanças"],["git","Git e PR"],["chat","Chat"]];
+
+function chat(log){return '<div class="flex flex-col gap-2.5">'+log.map(function(l){
+  if(l[0]==="u")return '<div class="msg-u">'+esc(l[1])+'</div>';
+  if(l[0]==="a")return '<div class="msg-a">'+esc(l[1])+'</div>';
+  if(l[0]==="t")return '<div class="msg-t">'+l[1]+'</div>';
+  return '<div class="msg-ok">✓ '+esc(l[1])+'</div>'}).join("")+'</div>'}
+function strip(x,mode){var perm=mode==="Orquestradora"?"Só delega":mode==="Executora"?"Aceitar edições":"Pedir antes de editar";
+  function chip(k,v,l){return '<button type="button" class="badge hover:bg-muted" data-chip="'+k+'" title="Trocar '+k+'"><span class="opacity-70">'+l+'</span><span class="text-foreground">'+esc(v)+'</span></button>'}
+  return '<div class="flex flex-wrap items-center gap-1.5 px-5 pb-3.5" style="margin-top:-4px">'+chip("permissão",perm,"permissão")+chip("modelo",x.m,"modelo")+chip("esforço",x.e,"esforço")+'</div>'}
+function composer(id,ph,x,mode){return '<form class="flex items-center gap-2 p-3" data-form="'+id+'"><input type="text" id="inp-'+id+'" autocomplete="off" placeholder="'+ph+'" class="h-10 flex-1 rounded-full border border-border bg-muted px-4 text-foreground placeholder:text-muted-foreground"><button class="btn btn-primary h-10 w-10 !p-0" aria-label="Enviar">'+ic("send")+'</button></form>'+strip(x,mode)}
+
+function renderFilters(){
+  $("filters").innerHTML=[["todas","Todas"],["pessoal","Pessoal"],["trabalho","Trabalho"]].map(function(x){
+    return '<button role="tab" class="tab flex-1 !px-2 text-[12px]" data-a="'+x[0]+'" aria-selected="'+(area===x[0])+'">'+x[1]+'</button>'}).join("")}
+function kidDots(x){return x.kids.map(function(c){return '<i class="dot '+c.st+(c.st==="run"?" pulse":"")+'" style="width:6px;height:6px"></i>'}).join("")}
+function renderLeft(){
+  var h="",ids=order.filter(function(k){return area==="todas"||S[k].area===area});
+  [["trabalho","Trabalho · trabalho"],["pessoal","Pessoal · pessoal"]].forEach(function(g){
+    var l=ids.filter(function(k){return S[k].area===g[0]});if(!l.length)return;
+    h+='<div class="px-3 pb-1 pt-3 text-[11px] text-muted-foreground">'+g[1]+'</div>';
+    l.forEach(function(k){var x=S[k],on=k===cur;
+      h+='<button data-k="'+k+'" class="mb-0.5 flex w-full items-start gap-2.5 rounded-2xl px-3 py-2.5 text-left transition-colors '+(on?"bg-muted":"hover:bg-muted/60")+'" style="'+(on?"box-shadow:inset 0 0 0 1px hsl(var(--primary)/.55)":"")+'">'+
+      '<i class="dot '+x.st+(x.st==="run"?" pulse":"")+' mt-1.5"></i><span class="min-w-0 flex-1"><span class="block truncate font-medium">'+esc(x.t)+'</span>'+
+      '<span class="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">'+(x.req?'<span class="badge !border-wait/50 !text-wait">pede para orquestrar</span>':'<span class="truncate">'+esc(x.sub)+'</span>')+'</span><span class="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground" title="'+esc(costTip(x))+'"><span class="flex min-w-0 items-center gap-1.5">'+agGlyph(x.ag||"Claude","h-3.5 w-3.5 flex-none")+'<span class="truncate">'+esc(x.m)+' · '+x.e+'</span></span></span>'+ctxBar(x)+'</span>'+
+      '<span class="flex flex-none flex-col items-end justify-between gap-1.5 self-stretch" title="'+esc(costTip(x))+'"><span class="flex flex-col items-end gap-1.5 text-primary"><span data-sum="'+k+'" role="button" tabindex="0" title="Resumo da sessão" aria-label="Resumo da sessão" class="rounded-full p-0.5 text-muted-foreground hover:bg-card hover:text-foreground">'+ic("info","h-4 w-4")+'</span>'+(x.orq?ic("network","h-4 w-4")+'<span class="flex gap-0.5">'+kidDots(x)+'</span>':'')+'</span><span class="text-[11px] font-medium text-run">'+money(total(x))+'</span></span></button>'});
+  });$("leftList").innerHTML=h||'<p class="p-4 text-muted-foreground">Nenhuma sessão nesta área.</p>'}
+function renderOrq(){
+  var x=S[cur];$("m5").style.width=(x.acct==="trabalho"?40:x.acct==="pessoal"?15:62)+"%";$("m5t").textContent=(x.acct==="trabalho"?40:x.acct==="pessoal"?15:62)+"%";
+  $("acName").textContent=x.acct;$("acInit").textContent=x.acct[0].toUpperCase();
+  var run=x.kids.length,req=x.req?
+   '<div class="mt-3 rounded-3xl border border-wait/40 bg-wait/10 p-4"><div class="flex items-center gap-2 font-medium text-wait">'+ic("network")+'O Claude pede para virar orquestradora</div>'+
+   '<p class="mt-1 text-muted-foreground">Motivo: pedido com cinco frentes e dado de terceiro. Ele só delega e cada frente vira uma executora na lateral direita. Depois de aceitar, esta sessão não volta a ser normal enquanto tiver executoras.</p>'+
+   '<div class="mt-3 flex gap-2"><button class="btn btn-primary" data-acc="'+cur+'">'+ic("check")+'Aceitar</button><button class="btn btn-outline" data-dec="'+cur+'">Agora não</button></div></div>':"";
+  $("orqBody").innerHTML='<div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-5 py-3.5"><i class="dot '+x.st+' '+(x.st==="run"?"pulse":"")+'"></i><div class="min-w-0"><div class="truncate text-[15px] font-semibold">'+esc(x.t)+'</div>'+
+   '<div class="text-[12px] text-muted-foreground">'+esc(x.git)+' · conta '+esc(x.acct)+'</div></div><span class="flex-1"></span><button class="btn btn-outline !py-0.5 text-[12px]" data-sum="'+cur+'" title="Gasto por modelo, executora e tarefa">'+ic("info","h-3.5 w-3.5")+'Resumo</button><button class="btn '+((x.ctx||0)>=100?'btn-primary':'btn-outline')+' !py-0.5 text-[12px]" data-renew="'+cur+'" title="Abrir sessão nova com o resumo, sem o contexto antigo">Renovar</button><span class="badge">'+esc(x.m)+' · esforço '+x.e+'</span><span class="badge" title="'+esc(costTip(x))+'">'+tk(x.tok)+' tok · '+money(x.c)+'</span>'+(x.kids.length?'<span class="badge !text-foreground" title="'+esc(costTip(x))+'">total '+money(total(x))+'</span>':"")+
+   (x.orq?'<span class="badge !border-primary/50 !text-primary">'+ic("network","h-3 w-3")+'Orquestradora'+(run?' · '+run:'')+'</span>':'<span class="badge">Sessão normal</span>')+'</div>'+
+   otabs(x)+'<div id="orqScroll" class="scroll min-h-0 flex-1 px-5 py-4">'+(x.orq&&orqTab==="tl"?timeline(x):chat(x.log)+req)+'</div>'+composer("orq",x.orq?"Peça algo. Cada pedido vira uma executora.":"Peça algo para esta sessão.",x,x.orq?"Orquestradora":"Sessão normal");
+  $("railTxt").innerHTML=esc(x.t)+' <span class="text-muted-foreground">· voltar</span>';
+  var sc=$("orqScroll");sc.scrollTop=1e6}
+function renderRight(){
+  var x=S[cur];
+  if(!x.orq){$("rTitle").textContent="Executoras";$("rSum").textContent="";
+    $("rightList").innerHTML='<div class="rounded-3xl bg-muted p-4 text-muted-foreground">Sessão normal: resolve um problema e fecha.<br><br>Para delegar, clique com o botão direito nela no menu da esquerda, ou aceite quando o Claude pedir.</div>';return}
+  $("rTitle").textContent="Executoras";
+  var k=x.kids,r=k.filter(function(c){return c.st==="run"}).length,w=k.filter(function(c){return c.st==="wait"}).length,d=k.filter(function(c){return c.st==="done"}).length;
+  $("rSum").textContent=k.length?r+" rodando · "+w+" espera · "+d+" ok":"";
+  if(!k.length){$("rightList").innerHTML='<div class="rounded-3xl bg-muted p-4 text-muted-foreground">Nenhuma executora ainda. Peça algo no chat e cada pedido vira um card aqui.</div>';return}
+  $("rightList").innerHTML=k.map(function(c,i){var on=openKid===i;
+    return '<div data-kid="'+i+'" role="button" tabindex="0" class="mb-2 cursor-pointer rounded-3xl border p-3.5 transition-colors '+(on?"border-primary bg-muted":c.need?"border-wait/60 bg-card hover:bg-muted/60":"border-border bg-card hover:bg-muted/60")+'">'+
+    '<div class="flex items-center gap-2"><i class="dot '+c.st+(c.st==="run"?" pulse":"")+'"></i><span class="min-w-0 flex-1 truncate font-medium">'+esc(c.t)+'</span>'+agIc(c.ag)+'</div>'+
+    '<p class="mt-1.5 line-clamp-2 text-[12px] text-muted-foreground">'+esc(c.goal)+'</p>'+
+    '<div class="mt-2.5 flex flex-wrap items-center gap-1.5"><span class="badge">'+esc(c.m)+'</span><span class="badge">esforço '+c.e+'</span><button type="button" class="badge hover:bg-muted" data-kacct="'+i+'" title="Trocar a conta desta executora">conta '+esc(c.acct||x.acct)+'</button></div><div class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground"><span class="truncate font-mono">'+esc(c.git)+'</span><span class="flex-1"></span><span>'+tk(c.tok)+' tok</span><span class="font-medium text-foreground">'+money(c.c)+'</span>'+
+    (c.need?'<button class="btn btn-primary !px-3 !py-0.5 text-[11px]" data-ap="'+i+'">Aprovar</button>':'')+'</div></div>'}).join("")}
+function pending(){var a=[];order.forEach(function(k){if(S[k].req)a.push({k:k,type:"orq"});S[k].kids.forEach(function(c,i){if(c.need)a.push({k:k,i:i,type:"ap"})})});return a}
+function renderBell(){
+  var p=pending(),n=p.length;
+  $("bellIc").innerHTML=ic("bell");$("bellTxt").textContent=n?n+(n>1?" esperando você":" esperando você"):"Nada pendente";
+  $("bell").style.borderColor=n?"hsl(var(--wait)/.6)":"";$("bell").style.color=n?"hsl(var(--wait))":"";
+  $("pop").innerHTML=n?p.map(function(a){var s=S[a.k];
+    return '<div class="flex items-center gap-3 rounded-2xl p-2.5 hover:bg-muted"><div class="min-w-0 flex-1"><div class="truncate font-medium">'+(a.type==="orq"?esc(s.t):esc(s.kids[a.i].t))+'</div><div class="truncate text-[12px] text-muted-foreground">'+
+     (a.type==="orq"?"Pede para virar orquestradora":esc(s.t)+" · pede aprovação")+'</div></div>'+
+     (a.type==="orq"?'<button class="btn btn-outline !py-1" data-go="'+a.k+'">Ver</button>':'<button class="btn btn-primary !py-1" data-pap="'+a.k+':'+a.i+'">Aprovar</button>')+'</div>'}).join("")+'<button class="btn btn-outline mt-1 w-full" data-queue>Abrir fila e decidir em lote</button>':'<p class="p-4 text-muted-foreground">Nada esperando você.</p>'}
+function renderAll(){var tdy=order.reduce(function(a,k){return a+total(S[k])},0),pc=Math.min(100,tdy/TETO*100);$("todayCost").innerHTML="hoje "+money(tdy)+" <span class=\"opacity-60\">/ teto "+money(TETO)+"</span><span class=\"ml-1 inline-block h-1 w-10 overflow-hidden rounded-full bg-border align-middle\"><i class=\"block h-full rounded-full "+(pc>=100?"bg-err":pc>=80?"bg-wait":"bg-run")+"\" style=\"width:"+pc+"%\"></i></span>";renderFilters();renderLeft();renderOrq();renderRight();renderBell();pulse()}
+function pulse(){gsap.killTweensOf(".pulse");gsap.to(".pulse",{opacity:.3,duration:.9,repeat:-1,yoyo:true,ease:"sine.inOut"})}
+
+/* painel da executora */
+function execInner(){var c=S[cur].kids[openKid],x=S[cur];
+  var tb=tabs.map(function(t){return '<button class="tab text-[12px]" role="tab" data-tab="'+t[0]+'" aria-selected="'+(tab===t[0])+'">'+t[1]+'</button>'}).join("");
+  return '<div class="flex items-center gap-3 border-b border-border px-5 py-3.5"><button class="btn btn-ghost !px-2.5" data-back aria-label="Voltar">'+ic("left")+'</button>'+
+   '<div class="min-w-0"><div class="flex items-center gap-1.5 text-[12px] text-muted-foreground"><button data-back class="hover:text-foreground">'+esc(x.t)+'</button>'+ic("right","h-3 w-3")+'<span class="text-foreground">Executora</span></div>'+
+   '<div class="flex items-center gap-2 text-[15px] font-semibold"><i class="dot '+c.st+(c.st==="run"?" pulse":"")+'"></i><span class="truncate">'+esc(c.t)+'</span></div></div><span class="flex-1"></span>'+
+   '<span class="badge">'+ST[c.st]+'</span>'+agIc(c.ag)+'</div>'+
+   '<div class="px-5 pt-3"><div class="inline-flex gap-1 rounded-full bg-muted p-1" role="tablist">'+tb+'</div></div><div id="execBody" class="flex min-h-0 flex-1 flex-col"></div>'}
+function execBody(){var c=S[cur].kids[openKid],h="";
+  if(tab==="resumo")h='<div class="scroll flex-1 space-y-3 px-5 py-4"><div class="rounded-3xl bg-muted p-4"><div class="text-[11px] uppercase tracking-wider text-muted-foreground">Objetivo</div><p class="mt-1">'+esc(c.goal)+'</p></div>'+
+    '<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">'+[["Modelo",c.m],["Esforço",c.e],["Tokens",tk(c.tok)],["Gasto",money(c.c)],["Conta",S[cur].acct],["Tempo",c.time],["Agente",c.ag]].map(function(s){return '<div class="rounded-3xl bg-muted p-3.5"><div class="text-[11px] text-muted-foreground">'+s[0]+'</div><div class="mt-0.5 font-medium">'+esc(s[1])+'</div></div>'}).join("")+'</div></div>';
+  else if(tab==="plano")h='<div class="scroll flex-1 space-y-2 px-5 py-4">'+c.plan.map(function(p){var s=p[1];return '<div class="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3"><span class="grid h-5 w-5 place-items-center rounded-full '+(s==="ok"?"bg-run text-background":s==="doing"?"border-2 border-primary":"border border-border")+'">'+(s==="ok"?ic("check","h-3 w-3"):"")+'</span><span class="'+(s==="todo"?"text-muted-foreground":"")+'">'+esc(p[0])+'</span><span class="flex-1"></span><span class="text-[11px] text-muted-foreground">'+(s==="ok"?"feito":s==="doing"?"agora":"depois")+'</span></div>'}).join("")+'</div>';
+  else if(tab==="mudancas")h='<div class="scroll flex-1 px-5 py-4"><div class="rounded-3xl bg-muted p-4 font-mono text-[12px] leading-6">'+(c.diff.length?c.diff.map(function(l){var k=l[0]==="+"?"diff-a":l[0]==="-"?"diff-r":"";return '<div class="'+k+'">'+esc(l)+'</div>'}).join(""):'<span class="text-muted-foreground">Sem mudanças em arquivos.</span>')+'</div></div>';
+  else if(tab==="git")h='<div class="scroll flex-1 space-y-3 px-5 py-4"><div class="flex items-center gap-3 rounded-3xl bg-muted p-4">'+ic("branch")+'<span class="font-mono">'+esc(c.git)+'</span><span class="flex-1"></span><span class="badge">'+esc(c.ci)+'</span></div><div class="flex gap-2"><button class="btn btn-outline">Abrir PR</button><button class="btn btn-outline">Criar worktree</button></div></div>';
+  else h='<div id="execScroll" class="scroll min-h-0 flex-1 px-5 py-4">'+chat(c.log)+'</div>'+composer("exec","Fale com esta executora.",c,"Executora");
+  $("execBody").innerHTML=h;var s=$("execScroll");if(s)s.scrollTop=1e6}
+function geom(){var m=$("mid").getBoundingClientRect();return {w:m.width,h:m.height,l:m.left,t:m.top}}
+function openExec(i){
+  if(busy)return;var m=geom(),ex=$("exec");
+  if(openKid!==null){openKid=i;tab="chat";renderRight();gsap.to("#exec > *",{opacity:0,duration:.12,onComplete:function(){ex.innerHTML=execInner();execBody();pulse();gsap.fromTo("#exec > *",{opacity:0,y:8},{opacity:1,y:0,duration:.3,ease:"power2.out",stagger:.05})}});return}
+  openKid=i;tab="chat";var card=document.querySelector('[data-kid="'+i+'"]').getBoundingClientRect();
+  ex.innerHTML=execInner();execBody();ex.classList.remove("hidden");ex.classList.add("flex");renderRight();pulse();busy=true;
+  var o=$("orq");gsap.set(o,{flex:"none",width:m.w});
+  var tl=gsap.timeline({onComplete:function(){busy=false}});
+  tl.fromTo(ex,{left:card.left-m.l,top:card.top-m.t,width:card.width,height:card.height,borderRadius:24,opacity:.2},{left:RAIL+GAP,top:0,width:m.w-RAIL-GAP,height:m.h,borderRadius:28,opacity:1,duration:.65,ease:"power3.inOut"},0)
+   .to(o,{width:RAIL,duration:.65,ease:"power3.inOut"},0).to("#orqBody",{opacity:0,duration:.25},0)
+   .to("#rail",{opacity:1,duration:.35},.35).set("#rail",{pointerEvents:"auto"},.35)
+   .fromTo("#exec > *",{opacity:0,y:10},{opacity:1,y:0,duration:.4,stagger:.07,ease:"power2.out"},.3)}
+function closeExec(){
+  if(busy||openKid===null)return;busy=true;var m=geom(),ex=$("exec"),i=openKid,card=document.querySelector('[data-kid="'+i+'"]'),o=$("orq");
+  var to=card?(function(r){return {left:r.left-m.l,top:r.top-m.t,width:r.width,height:r.height,borderRadius:24,opacity:.1}})(card.getBoundingClientRect()):{opacity:0};
+  var tl=gsap.timeline({onComplete:function(){ex.classList.add("hidden");ex.classList.remove("flex");gsap.set(o,{clearProps:"flex,width"});gsap.set("#orqBody",{clearProps:"opacity"});openKid=null;busy=false;renderRight();pulse()}});
+  tl.to("#exec > *",{opacity:0,duration:.18},0).set("#rail",{pointerEvents:"none"},0).to("#rail",{opacity:0,duration:.2},0)
+   .to(ex,Object.assign({duration:.55,ease:"power3.inOut"},to),.05).to(o,{width:m.w,duration:.55,ease:"power3.inOut"},.05).to("#orqBody",{opacity:1,duration:.3},.35)}
+window.addEventListener("resize",function(){if(openKid!==null&&!busy){var m=geom();gsap.set("#exec",{left:RAIL+GAP,top:0,width:m.w-RAIL-GAP,height:m.h});gsap.set("#orq",{width:RAIL})}});
+
+/* menu de contexto, popover, toast */
+function showCtx(x,y,k){var s=S[k],kids=s.kids.length,h="";
+  h+='<div class="px-3 pb-1 pt-1.5 text-[11px] text-muted-foreground">'+esc(s.t)+'</div>';
+  if(!s.orq)h+='<button class="menu-i" data-ca="orq:'+k+'">'+ic("network")+'Tornar orquestradora</button>';
+  else h+='<button class="menu-i" data-ca="normal:'+k+'" '+(kids?"disabled":"")+'>'+ic("network")+'Voltar a sessão normal</button>'+(kids?'<div class="px-3 pb-1 text-[11px] text-muted-foreground">Tem '+kids+' executoras. Encerre todas antes.</div>':"");
+  h+='<button class="menu-i" data-ca="sum:'+k+'">'+ic("info")+'Resumo da sessão</button><button class="menu-i" data-ca="model:'+k+'">'+ic("spark")+'Modelo e esforço ('+esc(s.m)+' · '+s.e+')</button><button class="menu-i" data-ca="acct:'+k+'">'+ic("right")+'Trocar conta ('+esc(s.acct)+')</button><button class="menu-i" data-ca="rename:'+k+'">'+ic("spark")+'Renomear</button>'+
+     '<div class="my-1 h-px bg-border"></div><button class="menu-i !text-err" data-ca="close:'+k+'" '+(kids?"disabled":"")+'>'+ic("x")+'Fechar sessão</button>';
+  var c=$("ctx");c.innerHTML=h;c.classList.remove("hidden");var w=250,hh=c.offsetHeight;c.style.left=Math.min(x,innerWidth-w-12)+"px";c.style.top=Math.min(y,innerHeight-hh-12)+"px";
+  gsap.fromTo(c,{opacity:0,scale:.94,transformOrigin:"top left"},{opacity:1,scale:1,duration:.18,ease:"power2.out"})}
+function hideCtx(){var c=$("ctx");if(!c.classList.contains("hidden"))gsap.to(c,{opacity:0,scale:.96,duration:.12,onComplete:function(){c.classList.add("hidden")}})}
+function togglePop(f){var p=$("pop"),open=!p.classList.contains("hidden");if(open||f===false){if(open)gsap.to(p,{opacity:0,y:-6,duration:.14,onComplete:function(){p.classList.add("hidden")}})}else{p.classList.remove("hidden");gsap.fromTo(p,{opacity:0,y:-8,scale:.97},{opacity:1,y:0,scale:1,duration:.22,ease:"power2.out"});gsap.from("#pop > div",{opacity:0,y:6,stagger:.05,duration:.25,delay:.05})}}
+function toast(t){var e=$("toast");e.textContent=t;e.classList.remove("hidden");gsap.killTweensOf(e);gsap.fromTo(e,{opacity:0,y:16},{opacity:1,y:0,duration:.25});gsap.to(e,{opacity:0,y:8,delay:2.2,duration:.3,onComplete:function(){e.classList.add("hidden")}})}
+
+function approve(k,i){var c=S[k].kids[i];c.need=false;c.st="run";c.log.push(["ok","aprovado"]);c.log.push(["a","Obrigado. Continuando."]);
+  if(!S[k].kids.some(function(z){return z.need}))S[k].st="run";S[k].log.push(["ok","aprovado: "+c.t]);
+  renderAll();if(openKid!==null&&k===cur){$("exec").innerHTML=execInner();execBody()}toast("Aprovado: "+c.t)}
+function accept(k){var s=S[k];s.req=false;s.orq=true;s.st="run";s.sub="Orquestradora";
+  s.log.push(["ok","orquestradora aceita"]);s.log.push(["a","Dividi em três frentes e vou só acompanhar."]);
+  [["Importar clientes","Importar clientes do ERP e validar CPF/CNPJ."],["Relatório de duplicados","Gerar o relatório de duplicados por CPF/CNPJ."],["Planilha da base","Atualizar a planilha da base com o resultado."]].forEach(function(z){
+    s.log.push(["t","<b>criar_sessao</b> · "+z[0]]);s.kids.push({t:z[0],st:"run",ag:"Claude",git:"worktree novo",ci:"sem PR",m:"Sonnet 5.5",e:"medium",tok:0,c:0,time:"agora",goal:z[1],plan:[["Ler o escopo","doing"],["Executar","todo"]],diff:[],log:[["u",z[1]],["a","Iniciando."]]})});
+  renderAll();toast("Agora é orquestradora");gsap.from('[data-kid]',{opacity:0,x:24,stagger:.12,duration:.45,ease:"power3.out"})}
+
+document.addEventListener("click",function(e){
+  var b=e.target.closest("button,[data-kid],[data-sum]");
+  if(!e.target.closest("#ctx"))hideCtx();
+  if(!e.target.closest("#bell,#pop"))togglePop(false);
+  if(e.target.id==="sumBg"){closeSum();return}
+  if(e.target.id==="palBg"){closePal();return}
+  if(!b)return;var d=b.dataset;
+  if(d.sum){e.stopPropagation();openSum(d.sum);return}
+  if(d.renew){openModal(renewHTML(d.renew));return}
+  if(d.queue!==undefined){togglePop(false);openModal(queueHTML());return}
+  if(d.pal!==undefined){openPal();return}
+  if(d.pali!==undefined){runPal(+d.pali);return}
+  if(d.otab){orqTab=d.otab;renderOrq();gsap.from("#orqScroll",{opacity:0,y:8,duration:.25});return}
+  if(d.kacct!==undefined){e.stopPropagation();var kk=S[cur].kids[+d.kacct],al=["principal","pessoal","trabalho"];kk.acct=al[(al.indexOf(kk.acct||S[cur].acct)+1)%3];renderRight();toast("Executora agora usa a conta "+kk.acct+" (vale na próxima resposta)");return}
+  if(d.accpick){document.querySelectorAll("[data-accpick]").forEach(function(r){var on=r===b;r.setAttribute("aria-pressed",String(on));r.style.boxShadow=on?"inset 0 0 0 1.5px hsl(var(--primary))":""});pickedAcc=d.accpick;var go=$("doGo");if(go){go.disabled=false;go.style.opacity=1}return}
+  if(d.tpl!==undefined){pickTpl(+d.tpl);return}
+  if(d.ropt){document.querySelectorAll("[data-ropt]").forEach(function(r){var on=r===b;r.setAttribute("aria-pressed",String(on));r.style.boxShadow=on?"inset 0 0 0 1.5px hsl(var(--primary))":""});roptSel=d.ropt;return}
+  if(d.qall!==undefined){document.querySelectorAll("input[data-qk]").forEach(function(c){c.checked=true});return}
+  if(d.qapprove!==undefined){qAct(true);return}
+  if(d.qdeny!==undefined){qAct(false);return}
+  if(d.open){switchView("sessoes");cur=d.open;renderAll();return}
+  if(d.reopen!==undefined){openModal(reopenHTML(+d.reopen));return}
+  if(d.do){doAct(d.do);return}
+  if(d.closeSum!==undefined){closeSum();return}
+  if(d.copy!==undefined){toast("Resumo copiado como texto");return}
+  if(b.id==="bell"){togglePop();return}
+  if(d.chip){toast("Abriria o seletor de "+d.chip+", valendo na próxima resposta");return}
+  if(d.ap!==undefined){e.stopPropagation();approve(cur,+d.ap);return}
+  if(d.pap){var p=d.pap.split(":");approve(p[0],+p[1]);return}
+  if(d.go){togglePop(false);if(openKid!==null){closeExec()}cur=d.go;renderAll();return}
+  if(d.acc){accept(d.acc);return}
+  if(d.dec){S[d.dec].req=false;S[d.dec].st="idle";S[d.dec].sub="Sessão normal";S[d.dec].log.push(["a","Certo, sigo executando tudo aqui."]);renderAll();return}
+  if(d.view){switchView(d.view);return}
+  if(d.k){if(openKid!==null){if(busy)return;busy=true;var o=$("orq");gsap.timeline({onComplete:function(){busy=false}}).to("#exec,#rail",{opacity:0,duration:.15}).add(function(){$("exec").classList.add("hidden");$("exec").classList.remove("flex");gsap.set(o,{clearProps:"flex,width"});gsap.set("#orqBody",{clearProps:"opacity"});gsap.set("#exec,#rail",{clearProps:"opacity"});$("rail").style.pointerEvents="none";openKid=null;cur=d.k;renderAll();gsap.from("#orqBody",{opacity:0,y:8,duration:.3});gsap.from("[data-kid]",{opacity:0,x:16,stagger:.06,duration:.3})})}
+    else{cur=d.k;renderAll();gsap.from("#orqBody",{opacity:0,y:8,duration:.3});gsap.from("[data-kid]",{opacity:0,x:16,stagger:.06,duration:.3})}return}
+  if(d.a){area=d.a;renderAll();gsap.from("#leftList > *",{opacity:0,y:6,stagger:.03,duration:.25});return}
+  if(d.kid!==undefined){openExec(+d.kid);return}
+  if(b.id==="rail"||d.back!==undefined){closeExec();return}
+  if(d.tab){tab=d.tab;$("exec").innerHTML=execInner();execBody();gsap.from("#execBody",{opacity:0,y:8,duration:.25});return}
+  if(d.ca){var q=d.ca.split(":"),k=q[1],s=S[k];hideCtx();
+    if(q[0]==="sum"){openSum(k);return}
+    if(q[0]==="orq"){s.orq=true;s.st="run";s.sub="Orquestradora";s.log.push(["a","Modo orquestradora ligado. Daqui em diante só delego."]);renderAll();toast(s.t+" agora é orquestradora")}
+    else if(q[0]==="normal"){s.orq=false;s.sub="Sessão normal";renderAll();toast("Voltou a ser sessão normal")}
+    else if(q[0]==="acct"){var a=["principal","pessoal","trabalho"];s.acct=a[(a.indexOf(s.acct)+1)%3];s.log.push(["ok","conta trocada para "+s.acct+", mesma conversa"]);renderAll();toast("Conta: "+s.acct)}
+    else if(q[0]==="close"){order.splice(order.indexOf(k),1);delete S[k];if(cur===k)cur=order[0];renderAll();toast("Sessão fechada")}
+    else toast(q[0]==="model"?"Abriria o seletor de modelo e esforço, valendo na próxima resposta":"Renomear abriria o campo de texto");return}
+  if(b.id==="newBtn")openModal(newHTML())});
+document.addEventListener("contextmenu",function(e){var b=e.target.closest("[data-k]");if(b){e.preventDefault();showCtx(e.clientX,e.clientY,b.dataset.k)}});
+document.addEventListener("keydown",function(e){
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openPal();return}
+  if(e.target.tagName==="INPUT")return;
+  if(e.key==="Escape"){closePal();closeSum();hideCtx();togglePop(false);closeExec()}
+  if(e.key==="v"||e.key==="V"){var a=["todas","pessoal","trabalho"];area=a[(a.indexOf(area)+1)%3];renderAll()}
+  if((e.key==="Enter"||e.key===" ")&&e.target.dataset&&e.target.dataset.kid!==undefined){e.preventDefault();openExec(+e.target.dataset.kid)}});
+document.addEventListener("submit",function(e){e.preventDefault();var f=e.target.dataset.form,i=$("inp-"+f),v=i.value.trim();if(!v)return;var x=S[cur];
+  if(f==="exec"){var c=x.kids[openKid];c.log.push(["u",v]);c.log.push(["a","Certo, ajusto a abordagem."]);execBody();return}
+  x.log.push(["u",v]);
+  if(x.orq){var n=x.kids.length+1;x.log.push(["t","<b>criar_sessao</b> · "+esc(v.slice(0,38))]);x.log.push(["a","Delegado. Acompanhe na lateral direita."]);
+    x.kids.push({t:"Nova "+n+" · "+v.slice(0,22),st:"run",ag:"Claude",git:"worktree novo",ci:"sem PR",m:"Sonnet 5.5",e:"medium",tok:0,c:0,time:"agora",goal:v,plan:[["Entender o pedido","doing"]],diff:[],log:[["u",v],["a","Iniciando."]]});
+    renderAll();gsap.from('[data-kid]:last-child',{opacity:0,x:30,duration:.45,ease:"power3.out"})}
+  else if(v.length>70&&!x.req){renderOrq();setTimeout(function(){x.req=true;x.st="wait";x.log.push(["a","Isso são várias frentes independentes. Prefiro delegar do que executar tudo aqui."]);renderAll();toast("O Claude pede para virar orquestradora")},700)}
+  else{x.log.push(["a","Certo, faço isso aqui mesmo nesta sessão."]);renderOrq()}});
+
+/* dashboard de gasto (dados de exemplo; no produto vem do coletor integrado ao daemon) */
+var HIST=[["22/11",31.2],["23/11",44.8],["24/11",58.3],["25/11",39.1],["26/11",52.7],["27/11",47.4]];
+var QUOTA=[["principal",62,31],["pessoal",15,8],["trabalho",40,22]];
+var MCOL=["bg-primary","bg-run","bg-wait","bg-done","bg-err"];
+function byModel(x){var m={};m[x.m]=(m[x.m]||0)+x.c;x.kids.forEach(function(c){m[c.m]=(m[c.m]||0)+c.c});return m}
+function allTok(x){return x.tok+x.kids.reduce(function(a,c){return a+c.tok},0)}
+function dCard(l,v,s){return '<div class="rounded-3xl border border-border bg-card p-4"><div class="text-[11px] uppercase tracking-wider text-muted-foreground">'+l+'</div><div class="mt-1 text-2xl font-semibold text-run">'+v+'</div><div class="text-[12px] text-muted-foreground">'+s+'</div></div>'}
+function bar(p,c){return '<div class="h-2 overflow-hidden rounded-full bg-muted"><i class="block h-full rounded-full '+(c||"bg-primary")+'" style="width:'+p+'%"></i></div>'}
+function renderDash(){
+ var today=order.reduce(function(a,k){return a+total(S[k])},0),days=HIST.concat([["hoje",today]]),max=Math.max.apply(null,days.map(function(d){return d[1]})),week=days.reduce(function(a,d){return a+d[1]},0);
+ var mod={},tokAll=0;order.forEach(function(k){var b=byModel(S[k]);Object.keys(b).forEach(function(n){mod[n]=(mod[n]||0)+b[n]});tokAll+=allTok(S[k])});
+ var mk=Object.keys(mod).sort(function(a,b){return mod[b]-mod[a]}),mt=mk.reduce(function(a,n){return a+mod[n]},0);
+ var rows=order.slice().sort(function(a,b){return total(S[b])-total(S[a])}).map(function(k){var x=S[k],b=byModel(x);
+  return '<tr class="border-t border-border"><td class="py-2.5 pr-3"><div class="font-medium">'+esc(x.t)+'</div><div class="text-[11px] text-muted-foreground">'+esc(x.acct)+(x.orq?' · orquestradora + '+x.kids.length+' executoras':'')+'</div></td><td class="py-2.5 pr-3"><div class="flex flex-wrap gap-1">'+Object.keys(b).map(function(n){return '<span class="badge">'+esc(n)+' · <span class="text-run">'+money(b[n])+'</span></span>'}).join("")+'</div></td><td class="py-2.5 pr-3 text-right text-muted-foreground">'+tk(allTok(x))+'</td><td class="py-2.5 text-right font-semibold text-run">'+money(total(x))+'</td></tr>'}).join("");
+ $("dash").innerHTML=
+  '<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">'+dCard("Hoje",money(today),"todas as contas")+dCard("Últimos 7 dias",money(week),"média "+money(week/7)+" por dia")+dCard("Tokens hoje",tk(tokAll),"entrada, saída e cache")+dCard("Mês (projeção)",money(week/7*30),"no ritmo atual")+'</div>'+
+  '<div class="mt-3 grid gap-3 lg:grid-cols-3">'+
+   '<section class="rounded-[28px] border border-border bg-card p-5 lg:col-span-2"><div class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Gasto por dia</div><div class="mt-4 flex h-40 items-end gap-3">'+days.map(function(d,i){var last=i===days.length-1;return '<div class="flex flex-1 flex-col items-center gap-1.5"><span class="text-[11px] text-run">'+d[1].toFixed(0)+'</span><i class="dbar w-full rounded-t-2xl '+(last?"bg-primary":"bg-primary/40")+'" style="height:'+Math.max(4,d[1]/max*110)+'px"></i><span class="text-[11px] text-muted-foreground">'+d[0]+'</span></div>'}).join("")+'</div></section>'+
+   '<section class="rounded-[28px] border border-border bg-card p-5"><div class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Cota por conta</div><div class="mt-4 space-y-4">'+QUOTA.map(function(q){return '<div><div class="mb-1.5 flex justify-between"><span class="font-medium">'+q[0]+'</span><span class="text-[11px] text-muted-foreground">5h '+q[1]+'% · 7d '+q[2]+'%</span></div>'+bar(q[1],q[1]>80?"bg-err":"bg-primary")+'<div class="mt-1.5">'+bar(q[2],"bg-done")+'</div></div>'}).join("")+'</div></section></div>'+
+  '<div class="mt-3 grid gap-3 lg:grid-cols-3">'+
+   '<section class="rounded-[28px] border border-border bg-card p-5"><div class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Gasto por modelo (hoje)</div><div class="mt-4 space-y-3.5">'+mk.map(function(n,i){return '<div><div class="mb-1.5 flex justify-between"><span class="font-medium">'+esc(n)+'</span><span class="text-run">'+money(mod[n])+' <span class="text-muted-foreground">· '+Math.round(mod[n]/mt*100)+'%</span></span></div>'+bar(mod[n]/mt*100,MCOL[i%5])+'</div>'}).join("")+'</div></section>'+
+   '<section class="rounded-[28px] border border-border bg-card p-5 lg:col-span-2"><div class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Por sessão e por modelo (global, de todos os projetos)</div><table class="mt-3 w-full text-left text-[12px]"><thead class="text-[11px] text-muted-foreground"><tr><th class="pb-1 font-medium">Sessão</th><th class="pb-1 font-medium">Modelos</th><th class="pb-1 text-right font-medium">Tokens</th><th class="pb-1 text-right font-medium">Total</th></tr></thead><tbody>'+rows+'</tbody></table></section></div>'
+  +wasteHTML()+'<p class="mt-3 text-[12px] text-muted-foreground">Dados de exemplo. No produto, o coletor que hoje roda a cada 5 min (monitor de custo) passa a viver dentro do daemon e grava tudo num banco só, inclusive o gasto por modelo de cada sessão, sem depender de projeto.</p>'}
+function switchView(v){closeSum();view=v;$("stage").style.display=v==="sessoes"?"":"none";$("dash").classList.toggle("hidden",v!=="dash");$("histv").classList.toggle("hidden",v!=="hist");
+ document.querySelectorAll("[data-view]").forEach(function(b){b.setAttribute("aria-selected",String(b.dataset.view===v))});
+ if(v==="dash"){renderDash();gsap.from("#dash > *",{opacity:0,y:14,stagger:.07,duration:.4,ease:"power2.out"});gsap.from(".dbar",{scaleY:0,transformOrigin:"bottom",stagger:.05,duration:.5,ease:"power3.out"})}
+ if(v==="hist"){renderHist();gsap.from("#histv > *",{opacity:0,y:14,stagger:.07,duration:.4,ease:"power2.out"})}}
+var view="sessoes";
+/* ===== v9: contexto, renovar, histórico, conta, fila, linha do tempo, paleta ===== */
+var TETO=25,orqTab="chat",pickedAcc=null,roptSel="curto",tplSel=3,palCur=[],palSel=0;
+var CTX={orqA:128,orqB:86,orqC:142,solo3:31,solo1:18,solo2:52},KC={orqA:[64,40,22,12],orqB:[14,36]};
+order.forEach(function(k){S[k].k=k;S[k].ctx=CTX[k]||0;S[k].kids.forEach(function(c,i){c.ctx=(KC[k]||[])[i]||0})});
+var TPL=[["Bug de produção","Opus 5.5","high","Só leitura primeiro","não","Diagnóstico em produção pede raciocínio fundo e começa só lendo."],["Feature com PR","Sonnet 5.5","medium","Aceitar edições","sim","Implementação direta e testável; worktree evita misturar com a main."],["Investigação só leitura","Haiku 5.5","low","Só leitura","não","Busca e leitura não precisam de modelo caro."],["Em branco","Sonnet 5.5","medium","Pedir antes de editar","não","Padrão da casa para o rotineiro."]];
+var HISTS=[["Importar planilha de produtos","pessoal","pessoal","ontem 18:40",1.12,"Sonnet 5.5","Cruzou fotos por SKU com o ERP; falta rodar o lote 3. Decisão: nome do arquivo = SKU.",96],["Deploy do agente web","trabalho","trabalho","ontem 15:05",2.31,"Opus 5.5","Modo teste ainda ligado; replay validado; falta desligar o modo teste.",121],["Câmera 3: entradas fantasma","trabalho","trabalho","26/11 11:20",4.87,"Opus 5.5","Zonas A/B/C; PRs #83 e #85; editor na :8000.",138],["Roteiro do vídeo curto","pessoal","pessoal","25/11 21:10",0.44,"Sonnet 5.5","Roteiro v2 salvo; gancho nos 3 primeiros segundos.",41],["Bot do chat: limite de 14 MB","trabalho","trabalho","24/11 09:30",1.76,"Sonnet 5.5","Metadados na URL; anexo nulo tratado.",77]];
+function ctxBar(x){var c=x.ctx||0,col=c>=130?"bg-err":c>=100?"bg-wait":"bg-primary";return '<span class="mt-1.5 flex items-center gap-1.5" title="Contexto: '+c+'k de 150k"><span class="h-1 flex-1 overflow-hidden rounded-full bg-border"><i class="block h-full rounded-full '+col+'" style="width:'+Math.min(100,c/150*100)+'%"></i></span><span class="text-[10px] '+(c>=100?"text-wait":"text-muted-foreground")+'">'+c+'k'+(c>=100?' · renovar':'')+'</span></span>'}
+function openModal(h){$("sumBody").innerHTML=h;$("sum").classList.remove("hidden");pickedAcc=null;gsap.fromTo("#sumBg",{opacity:0},{opacity:1,duration:.2});gsap.fromTo("#sumCard",{opacity:0,y:18,scale:.97},{opacity:1,y:0,scale:1,duration:.3,ease:"power3.out"});gsap.from("#sumBody .rounded-2xl",{opacity:0,y:8,stagger:.04,duration:.3,delay:.1})}
+function accRows(){return '<div class="space-y-2">'+QUOTA.map(function(q){return '<button type="button" data-accpick="'+q[0]+'" aria-pressed="false" class="flex w-full items-center gap-4 rounded-2xl bg-muted px-4 py-3 text-left"><span class="grid h-8 w-8 place-items-center rounded-full bg-primary text-[12px] font-semibold text-primary-foreground">'+q[0][0].toUpperCase()+'</span><span class="w-20 font-medium">'+q[0]+'</span><span class="flex-1"><span class="mb-1 flex justify-between text-[11px] text-muted-foreground"><span>5h · usado '+q[1]+'%</span><span>livre '+(100-q[1])+'%</span></span>'+bar(q[1],q[1]>80?"bg-err":"bg-primary")+'<span class="mb-1 mt-2 flex justify-between text-[11px] text-muted-foreground"><span>7 dias · usado '+q[2]+'%</span><span>livre '+(100-q[2])+'%</span></span>'+bar(q[2],"bg-done")+'</span></button>'}).join("")+'</div>'}
+function mHead(t,s){return '<div class="flex items-start gap-3"><div class="min-w-0 flex-1"><div class="text-[11px] uppercase tracking-wider text-muted-foreground">'+t+'</div><div class="text-lg font-semibold">'+s+'</div></div><button class="btn btn-ghost !px-2.5" data-close-sum aria-label="Fechar">'+ic("x")+'</button></div>'}
+function newHTML(){tplSel=3;var h=mHead("Nova sessão","Escolha a conta antes de abrir")+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Modelo de sessão</div><div class="mt-2 flex flex-wrap gap-2">'+TPL.map(function(t,i){return '<button type="button" class="btn btn-outline" data-tpl="'+i+'" id="tpl'+i+'">'+t[0]+'</button>'}).join("")+'</div>'+
+ '<div id="tplInfo" class="mt-3 rounded-2xl bg-muted px-4 py-3"></div>'+
+ '<div class="mt-4 grid gap-3 sm:grid-cols-2"><div><div class="mb-1 text-[11px] text-muted-foreground">Pasta</div><input class="h-10 w-full rounded-full border border-border bg-muted px-4" value="~/projetos/"></div><div><div class="mb-1 text-[11px] text-muted-foreground">Agente</div><div class="flex gap-2"><span class="btn btn-outline">'+agGlyph("Claude")+'Claude Code</span><span class="btn btn-outline">'+agGlyph("Codex")+'Codex</span></div></div></div>'+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Conta (sem balanceamento automático: você escolhe)</div><div class="mt-2">'+accRows()+'</div>'+
+ '<div class="mt-4 flex items-center gap-2 rounded-2xl bg-muted px-4 py-3"><input type="checkbox" id="wt" class="h-4 w-4 accent-[#818cf8]"><label for="wt">Criar worktree <span class="text-muted-foreground">(só quando a sessão vai mexer em código)</span></label></div>'+
+ '<div class="mt-5 flex items-center gap-2"><button id="doGo" class="btn btn-primary" data-do="new" disabled style="opacity:.45">Abrir sessão</button><button class="btn btn-ghost" data-close-sum>Cancelar</button><span class="flex-1"></span><span class="text-[11px] text-muted-foreground">Executoras criadas pela orquestradora herdam a conta dela, e você troca no card.</span></div>';
+ setTimeout(function(){pickTpl(3)},0);return h}
+function pickTpl(i){tplSel=i;TPL.forEach(function(t,n){var b=$("tpl"+n);if(b)b.style.boxShadow=n===i?"inset 0 0 0 1.5px hsl(var(--primary))":""});var t=TPL[i],el=$("tplInfo"),w=$("wt");if(w)w.checked=t[4]==="sim";
+ if(el)el.innerHTML='<div class="flex flex-wrap items-center gap-1.5"><span class="badge">modelo '+t[1]+'</span><span class="badge">esforço '+t[2]+'</span><span class="badge">'+t[3]+'</span><span class="badge !border-run/50 !text-run">sugerido</span></div><div class="mt-1.5 text-[12px] text-muted-foreground">'+t[5]+' Você troca depois com um clique.</div>'}
+function renewHTML(k){var x=S[k],c=x.ctx||0,last=x.log.filter(function(l){return l[0]==="a"}).slice(-1)[0],txt="Retomada de: "+x.t+"\nEstado: "+(last?last[1]:"sem resposta ainda")+(x.orq?"\nExecutoras ativas: "+x.kids.filter(function(z){return z.st!=="done"}).map(function(z){return z.t}).join(", "):"")+"\nPendências: aprovar o que estiver na fila e seguir o plano.";roptSel="curto";
+ return mHead(x.orq?"Renovar orquestradora":"Renovar sessão",esc(x.t))+
+ '<div class="mt-4 grid gap-3 sm:grid-cols-2"><div class="rounded-2xl bg-muted p-4"><div class="text-[11px] text-muted-foreground">Contexto agora</div><div class="text-2xl font-semibold '+(c>=100?"text-wait":"")+'">'+c+'k</div><div class="text-[12px] text-muted-foreground">cada volta relê isso</div></div><div class="rounded-2xl bg-muted p-4"><div class="text-[11px] text-muted-foreground">Na sessão nova</div><div class="text-2xl font-semibold text-run">~6k</div><div class="text-[12px] text-muted-foreground">só o resumo abaixo</div></div></div>'+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">O que leva</div><div class="mt-2 space-y-2"><button type="button" data-ropt="curto" aria-pressed="true" class="flex w-full items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-left" style="box-shadow:inset 0 0 0 1.5px hsl(var(--primary))"><span class="flex-1"><span class="font-medium">Só o resumo</span><span class="block text-[12px] text-muted-foreground">Recomendado. Contexto limpo, conta só dali pra frente.</span></span><span class="badge !border-run/50 !text-run">~6k</span></button><button type="button" data-ropt="longo" aria-pressed="false" class="flex w-full items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-left"><span class="flex-1"><span class="font-medium">Resumo + últimas 10 mensagens</span><span class="block text-[12px] text-muted-foreground">Quando o detalhe recente importa.</span></span><span class="badge">~18k</span></button></div>'+
+ (x.orq?'<div class="mt-3 rounded-2xl border border-wait/40 bg-wait/10 px-4 py-3 text-[12px]">As '+x.kids.length+' executoras continuam rodando e passam a responder à nova orquestradora. A antiga vai para o Histórico.</div>':'')+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Resumo proposto (revise antes de abrir)</div><textarea class="mt-2 h-32 w-full rounded-2xl border border-border bg-muted p-3 font-mono text-[12px]">'+esc(txt)+'</textarea>'+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Conta da sessão nova</div><div class="mt-2">'+accRows()+'</div>'+
+ '<div class="mt-5 flex items-center gap-2"><button id="doGo" class="btn btn-primary" data-do="renew:'+k+'" disabled style="opacity:.45">Abrir sessão nova</button><button class="btn btn-ghost" data-close-sum>Cancelar</button></div>'}
+function reopenHTML(i){var h=HISTS[i];roptSel="curto";
+ return mHead("Reabrir do histórico",esc(h[0]))+'<div class="mt-1 text-[12px] text-muted-foreground">'+h[3]+' · conta '+h[2]+' · '+h[5]+' · gastou '+money(h[4])+'</div><div class="mt-3 rounded-2xl bg-muted p-4 text-[13px]">'+esc(h[6])+'</div>'+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Quanto contexto trazer</div><div class="mt-2 space-y-2"><button type="button" data-ropt="curto" aria-pressed="true" class="flex w-full items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-left" style="box-shadow:inset 0 0 0 1.5px hsl(var(--primary))"><span class="flex-1"><span class="font-medium">Só o resumo e as decisões</span><span class="block text-[12px] text-muted-foreground">Mais barato. Já devolve onde parou.</span></span><span class="badge !border-run/50 !text-run">~6k</span></button><button type="button" data-ropt="longo" aria-pressed="false" class="flex w-full items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-left"><span class="flex-1"><span class="font-medium">Conversa completa (retomar de verdade)</span><span class="block text-[12px] text-muted-foreground">Tudo como estava, incluindo arquivos lidos.</span></span><span class="badge !border-wait/50 !text-wait">~'+h[7]+'k</span></button></div>'+
+ '<div class="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Conta</div><div class="mt-2">'+accRows()+'</div>'+
+ '<div class="mt-5 flex items-center gap-2"><button id="doGo" class="btn btn-primary" data-do="reopen:'+i+'" disabled style="opacity:.45">Reabrir</button><button class="btn btn-ghost" data-close-sum>Cancelar</button></div>'}
+function riskCls(r){return r==="alto"?"!border-err/50 !text-err":r==="médio"?"!border-wait/50 !text-wait":"!border-run/50 !text-run"}
+function queueHTML(){var p=pending();if(!p.length)return mHead("Fila","Nada esperando você")+'<p class="mt-4 text-muted-foreground">Tudo decidido.</p>';
+ return mHead("Fila","Precisa de você · "+p.length)+'<p class="mt-1 text-[12px] text-muted-foreground">Leia o comando exato e o que vai acontecer. Marque e decida em lote. Só avisa quando precisa de você ou termina.</p><div class="mt-4 space-y-2.5">'+p.map(function(a){var s=S[a.k],c=a.type==="ap"?s.kids[a.i]:null,t=c?c.t:s.t,cmd=c?(c.cmd||"comando pendente"):"tornar_orquestradora()",risk=c?(c.risk||"médio"):"baixo",prev=c?(c.prev||"Ação pedida pela executora."):"Cria as frentes como executoras; a sessão não volta a normal enquanto tiver executoras.";
+  return '<label class="flex cursor-pointer gap-3 rounded-2xl bg-muted p-4"><input type="checkbox" class="mt-1 h-4 w-4 flex-none accent-[#818cf8]" data-qk="'+a.k+'" data-qi="'+(a.i===undefined?"":a.i)+'" data-qt="'+a.type+'"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><span class="font-medium">'+esc(t)+'</span><span class="badge '+riskCls(risk)+'">risco '+risk+'</span><span class="text-[11px] text-muted-foreground">'+esc(c?s.t:"sessão normal")+'</span></div><pre class="mt-2 overflow-auto rounded-xl bg-background px-3 py-2 font-mono text-[12px]">'+esc(cmd)+'</pre><div class="mt-1.5 text-[12px] text-muted-foreground">'+esc(prev)+'</div></div></label>'}).join("")+'</div>'+
+ '<div class="mt-5 flex flex-wrap items-center gap-2"><button class="btn btn-primary" data-qapprove>Aprovar marcadas</button><button class="btn btn-outline" data-qdeny>Negar marcadas</button><button class="btn btn-ghost" data-qall>Marcar todas</button></div>'}
+function qAct(ok){var bx=[].slice.call(document.querySelectorAll("input[data-qk]:checked"));if(!bx.length){toast("Marque ao menos uma");return}
+ bx.forEach(function(b){var k=b.dataset.qk;if(b.dataset.qt==="orq"){if(ok)accept(k);else{S[k].req=false;S[k].st="idle";S[k].sub="Sessão normal"}}else{var c=S[k].kids[+b.dataset.qi];if(ok)approve(k,+b.dataset.qi);else{c.need=false;c.st="idle";c.log.push(["a","Negado pelo dono."])}}});
+ closeSum();renderAll();toast((ok?"Aprovadas: ":"Negadas: ")+bx.length)}
+function timeline(x){var ev=[],n=0;function tm(){var m=540+n*4;n++;return ("0"+Math.floor(m/60)).slice(-2)+":"+("0"+m%60).slice(-2)}
+ function cut(s,l){s=String(s).replace(/<[^>]+>/g,"");return s.length>l?s.slice(0,l)+"…":s}
+ x.log.forEach(function(l){if(l[0]==="u")ev.push([tm(),"done","Você pediu: "+cut(l[1],90)]);else if(l[0]==="t")ev.push([tm(),"run","Delegou: "+cut(l[1],80)]);else if(l[0]==="ok")ev.push([tm(),"run",cut(l[1],90)]);else ev.push([tm(),"idle","Orquestradora: "+cut(l[1],90)])});
+ x.kids.forEach(function(c){ev.push([tm(),c.st==="done"?"done":c.st==="wait"?"wait":"run",c.t+" · "+(c.st==="done"?"terminou ("+c.ci+")":c.st==="wait"?"pede aprovação":"rodando há "+c.time)])});
+ return '<ol class="relative ml-2 space-y-4 border-l border-border pl-5">'+ev.map(function(e){return '<li class="relative"><i class="dot '+e[1]+'" style="position:absolute;left:-26px;top:5px"></i><div class="text-[11px] text-muted-foreground">'+e[0]+'</div><div>'+esc(e[2])+'</div></li>'}).join("")+'</ol>'}
+function otabs(x){if(!x.orq)return "";return '<div class="px-5 pt-3"><div class="inline-flex gap-1 rounded-full bg-muted p-1" role="tablist"><button class="tab text-[12px]" role="tab" data-otab="chat" aria-selected="'+(orqTab==="chat")+'">Chat</button><button class="tab text-[12px]" role="tab" data-otab="tl" aria-selected="'+(orqTab==="tl")+'">Linha do tempo</button></div></div>'}
+function wasteHTML(){var al=[];order.forEach(function(k){var x=S[k];if((x.ctx||0)>=100)al.push(['Contexto de '+x.ctx+'k em "'+x.t+'": cada volta relê tudo.','Renovar',k])});
+ al.push(['Executora "04b · testes de contrato" repetiu o mesmo erro 4 vezes (possível loop).',null]);al.push(['"04a · migrations" usa Sonnet para uma busca simples; Haiku custaria ~70% menos.',null]);al.push(['"Login do contador-de-fluxo" está parada há 3 h com contexto de 18k: sem custo, pode fechar.',null]);
+ return '<section class="mt-3 rounded-[28px] border border-border bg-card p-5"><div class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Desperdício e alertas</div><div class="mt-3 space-y-2">'+al.map(function(a){return '<div class="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3"><i class="dot wait"></i><span class="flex-1">'+esc(a[0])+'</span>'+(a[1]?'<button class="btn btn-primary !py-1" data-renew="'+a[2]+'">'+a[1]+'</button>':'')+'</div>'}).join("")+'</div></section>'}
+function renderHist(){$("histv").innerHTML='<div class="rounded-[28px] border border-border bg-card p-5"><div class="flex flex-wrap items-center gap-3"><div class="min-w-0 flex-1"><div class="text-[11px] uppercase tracking-wider text-muted-foreground">Histórico</div><div class="text-lg font-semibold">Todas as sessões, abertas e fechadas</div></div><input id="histQ" autocomplete="off" placeholder="Buscar em tudo (títulos, decisões, resumos)…" class="h-10 w-full max-w-sm rounded-full border border-border bg-muted px-4 text-foreground placeholder:text-muted-foreground"></div><div id="histList" class="mt-4 space-y-2"></div></div>';histList()}
+function histList(){var q=($("histQ")?$("histQ").value:"").toLowerCase(),h="";
+ order.forEach(function(k){var x=S[k],t=(x.t+" "+x.sub+" "+x.acct).toLowerCase();if(q&&t.indexOf(q)<0)return;h+='<div class="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3"><i class="dot '+x.st+'"></i><div class="min-w-0 flex-1"><div class="truncate font-medium">'+esc(x.t)+' <span class="badge !border-run/50 !text-run">aberta agora</span></div><div class="truncate text-[12px] text-muted-foreground">'+esc(x.acct)+' · '+esc(x.m)+' · contexto '+(x.ctx||0)+'k</div></div><span class="font-semibold text-run">'+money(total(x))+'</span><button class="btn btn-outline !py-1" data-open="'+k+'">Ir</button></div>'});
+ HISTS.forEach(function(r,i){var t=(r[0]+" "+r[6]+" "+r[2]+" "+r[5]).toLowerCase();if(q&&t.indexOf(q)<0)return;h+='<div class="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3"><i class="dot idle"></i><div class="min-w-0 flex-1"><div class="truncate font-medium">'+esc(r[0])+'</div><div class="truncate text-[12px] text-muted-foreground">'+r[3]+' · '+esc(r[2])+' · '+esc(r[5])+' · '+esc(r[6])+'</div></div><span class="font-semibold text-run">'+money(r[4])+'</span><button class="btn btn-primary !py-1" data-reopen="'+i+'">Reabrir</button></div>'});
+ $("histList").innerHTML=h||'<p class="text-muted-foreground">Nada encontrado.</p>'}
+document.addEventListener("input",function(e){if(e.target.id==="histQ")histList();if(e.target.id==="palIn")palFill()});
+function palAll(){var a=[];order.forEach(function(k){a.push(["Sessão · "+S[k].t,function(){switchView("sessoes");if(openKid!==null)closeExec();cur=k;renderAll()}])});
+ a.push(["Nova sessão",function(){openModal(newHTML())}],["Renovar a sessão atual",function(){openModal(renewHTML(cur))}],["Resumo da sessão atual",function(){openSum(cur)}],["Abrir fila ("+pending().length+" pendentes)",function(){openModal(queueHTML())}],["Histórico",function(){switchView("hist")}],["Dashboard",function(){switchView("dash")}],["Voltar às sessões",function(){switchView("sessoes")}]);return a}
+function palFill(){var q=$("palIn").value.toLowerCase();palCur=palAll().filter(function(x){return x[0].toLowerCase().indexOf(q)>=0});palSel=0;palDraw()}
+function palDraw(){$("palList").innerHTML=palCur.length?palCur.map(function(x,i){return '<button type="button" data-pali="'+i+'" class="menu-i" style="'+(i===palSel?"background:hsl(var(--muted))":"")+'">'+esc(x[0])+'</button>'}).join(""):'<p class="p-4 text-muted-foreground">Nada encontrado.</p>'}
+function openPal(){$("pal").classList.remove("hidden");$("palIn").value="";palFill();$("palIn").focus();gsap.fromTo("#palCard",{opacity:0,y:-12,scale:.97},{opacity:1,y:0,scale:1,duration:.2,ease:"power2.out"})}
+function closePal(){$("pal").classList.add("hidden")}
+function runPal(i){var x=palCur[i];if(!x)return;closePal();x[1]()}
+$("palIn").addEventListener("keydown",function(e){if(e.key==="ArrowDown"){e.preventDefault();palSel=Math.min(palCur.length-1,palSel+1);palDraw()}else if(e.key==="ArrowUp"){e.preventDefault();palSel=Math.max(0,palSel-1);palDraw()}else if(e.key==="Enter"){e.preventDefault();runPal(palSel)}else if(e.key==="Escape"){closePal()}});
+function doAct(a){var q=a.split(":"),acc=pickedAcc||"principal",key="n"+Date.now();
+ if(q[0]==="new"){var t=TPL[tplSel];S[key]={t:"Nova sessão · "+t[0],area:"pessoal",acct:acc,orq:false,st:"run",sub:"Recém-aberta",git:"sem git",m:t[1],e:t[2],tok:0,c:0,ctx:2,log:[["a","Sessão aberta com o modelo de "+t[0]+" na conta "+acc+". O que fazemos?"]],kids:[]};order.unshift(key);cur=key}
+ else if(q[0]==="renew"){var o=S[q[1]];S[key]={t:o.t+" · nova",area:o.area,acct:acc,orq:o.orq,st:"run",sub:"Contexto limpo",git:o.git,m:o.m,e:o.e,tok:6,c:0,ctx:6,log:[["u","Resumo da sessão anterior carregado."],["a","Retomei do resumo. Sigo daqui, sem o contexto antigo."]],kids:o.kids};o.kids=[];o.st="idle";o.sub="Renovada, veja a nova";order.splice(order.indexOf(q[1])+1,0,key);cur=key}
+ else if(q[0]==="reopen"){var h=HISTS[+q[1]],lg=roptSel==="longo";S[key]={t:h[0],area:h[1],acct:acc,orq:false,st:"idle",sub:"Reaberta do histórico",git:"sem git",m:h[5],e:"medium",tok:lg?h[7]:6,c:0,ctx:lg?h[7]:6,log:[["u","Reaberta. "+(lg?"Conversa completa carregada.":"Resumo carregado.")],["a","Onde paramos: "+h[6]]],kids:[]};order.unshift(key);cur=key}
+ switchView("sessoes");closeSum();renderAll();toast("Sessão aberta na conta "+acc)}
+
+/* resumo da sessão: mesmo dado que alimenta o dashboard */
+var TASKS={orqA:[["Ler README e montar o plano 04",1.46],["Delegar e acompanhar as frentes",1.88],["Revisar PRs #812 e #813",0.58]],orqB:[["Mapear as frentes de Filial A",0.91],["Acompanhar br1 e br2",1.56]],orqC:[["Definir stack e motor",1.2],["Mockup da plataforma",0.9]],solo2:[["Roteiro v1",0.11],["Roteiro v2",0.18]]};
+function sRow(l,sub,t,c,p,col,ag){return '<div class="rounded-2xl bg-muted px-4 py-3"><div class="flex items-center gap-3">'+(ag?agGlyph(ag,"h-4 w-4 flex-none"):"")+'<div class="min-w-0 flex-1"><div class="truncate font-medium">'+esc(l)+'</div>'+(sub?'<div class="text-[11px] text-muted-foreground">'+esc(sub)+'</div>':'')+'</div><span class="text-[12px] text-muted-foreground">'+(t==null?"":tk(t)+" tok")+'</span><span class="w-20 text-right font-semibold text-run">'+money(c)+'</span></div><div class="mt-2">'+bar(p,col)+'</div></div>'}
+function sSec(t,h){return '<div class="mt-5"><div class="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">'+t+'</div><div class="space-y-2">'+h+'</div></div>'}
+function summaryHTML(k){var x=S[k],tot=total(x),mod={};function add(m,t,c){mod[m]=mod[m]||{t:0,c:0};mod[m].t+=t;mod[m].c+=c}
+ add(x.m,x.tok,x.c);x.kids.forEach(function(c){add(c.m,c.tok,c.c)});
+ var mk=Object.keys(mod).sort(function(a,b){return mod[b].c-mod[a].c}),tasks=TASKS[k]||[[x.t,x.c]],ttot=tasks.reduce(function(a,t){return a+t[1]},0)||1;
+ var h='<div class="flex items-start gap-3"><div class="min-w-0 flex-1"><div class="text-[11px] uppercase tracking-wider text-muted-foreground">Resumo da sessão</div><div class="truncate text-lg font-semibold">'+esc(x.t)+'</div><div class="text-[12px] text-muted-foreground">conta '+esc(x.acct)+(x.orq?' · orquestradora com '+x.kids.length+' executoras':' · sessão normal')+'</div></div><div class="text-right"><div class="text-2xl font-semibold text-run">'+money(tot)+'</div><div class="text-[12px] text-muted-foreground">'+tk(allTok(x))+' tokens'+(x.kids.length?' · própria '+money(x.c)+' · executoras '+money(kidsCost(x)):'')+'</div></div><button class="btn btn-ghost !px-2.5" data-close-sum aria-label="Fechar">'+ic("x")+'</button></div>';
+ h+=sSec("Por modelo",mk.map(function(n,i){return sRow(n,null,mod[n].t,mod[n].c,mod[n].c/tot*100,MCOL[i%5])}).join(""));
+ if(x.kids.length)h+=sSec("Por executora",x.kids.map(function(c){return sRow(c.t,c.m+" · esforço "+c.e+" · "+ST[c.st],c.tok,c.c,c.c/tot*100,"bg-run",c.ag)}).join(""));
+ h+=sSec(x.orq?"Por tarefa da orquestradora":"Por tarefa",tasks.map(function(t){return sRow(t[0],null,null,t[1],t[1]/ttot*100,"bg-done")}).join(""));
+ h+='<div class="mt-5 flex items-center gap-2"><button class="btn btn-outline" data-view="dash">Abrir no Dashboard</button><button class="btn btn-ghost" data-copy>Copiar como texto</button><span class="flex-1"></span><span class="text-[11px] text-muted-foreground">Mesmo dado do Dashboard. Antes você perguntava isso no chat.</span></div>';return h}
+function openSum(k){$("sumBody").innerHTML=summaryHTML(k);$("sum").classList.remove("hidden");gsap.fromTo("#sumBg",{opacity:0},{opacity:1,duration:.2});gsap.fromTo("#sumCard",{opacity:0,y:18,scale:.97},{opacity:1,y:0,scale:1,duration:.3,ease:"power3.out"});gsap.from("#sumBody .rounded-2xl",{opacity:0,y:8,stagger:.04,duration:.3,delay:.1})}
+function closeSum(){var m=$("sum");if(m.classList.contains("hidden"))return;gsap.to("#sumCard,#sumBg",{opacity:0,duration:.14,onComplete:function(){m.classList.add("hidden")}})}
+
+if(matchMedia("(prefers-reduced-motion: reduce)").matches)gsap.globalTimeline.timeScale(50);
+$("logo").innerHTML=ic("network");renderAll();
+gsap.from("#top",{y:-16,opacity:0,duration:.5,ease:"power3.out"});
+gsap.from("#left,#orq,#right",{y:20,opacity:0,duration:.6,stagger:.1,ease:"power3.out",delay:.1});
+</script>

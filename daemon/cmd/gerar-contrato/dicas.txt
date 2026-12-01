@@ -1,0 +1,202 @@
+# Dicas do gerador de docs/types.ts: o que o Go não diz sozinho. Formato por linha (comentário com #):
+#   nome StructGo NomeTS            struct com outro nome no TS
+#   ignorar StructGo                struct do Go que o TS não espelha
+#   enum NomeTS Padrão...           união de strings: Constante | Prefixo* | A..B | +valorSemConstante
+#   campo Struct.json tipoTS        tipo TS do campo diferente do padrão (ex.: alias de enum)
+#   opcional|obrigatorio Struct.json   opcionalidade diferente da do omitempty
+
+enum SessionStatus StatusAtiva..StatusEncerrada
+enum Agent AgentClaude..AgentCodex
+enum Area AreaPessoal..AreaTrabalho
+enum Effort EffortLow..EffortMax
+enum Risk RiscoBaixo..RiscoAlto
+enum QueueKind QueueAprovacao..QueueCredencial
+enum SessionMode ModeTerminal..ModeChat
+enum QueueStatus QueuePendente..QueueNegado
+enum Decision DecisaoAprovar..DecisaoNegar
+enum Provider ProviderAnthropic..ProviderOpenAI
+enum QuotaStatus QuotaOK..QuotaDegradada
+enum AccountLogin LoginOK..LoginUnknown
+enum AccountFolder FolderDefault..FolderCustom
+enum ConectorOrigem ConectorOrigemClaudeAI..ConectorOrigemPlugin
+enum ConectorEstado ConectorOK..ConectorPrecisaLogin
+enum QuotaReason QuotaReasonRenewing..QuotaReasonStale
+enum AccountLoginFlowState LoginFlowIdle..LoginFlowCanceled
+enum SetupEstado SetupOK..SetupDesconhecido
+enum SummarySource SummaryAgent..SummaryMechanical
+enum OrquestracaoAutoModo OrchAutoLigada..OrchAutoDesligada
+enum BudgetState BudgetSem..BudgetEsgotado
+enum RotationState RotationOK..RotationPronta
+enum EsforcoEstado EffortTriagem..EffortRecusado
+enum PapelCiclo PapelPlanejar..PapelDecidir
+enum RiscoPlano RiscoPlanoBaixo..RiscoPlanoCritico
+enum FuncionarioTipo FuncTipoScript..FuncTipoLeitor
+enum FuncionarioEstado FuncEstadoRascunho..FuncEstadoAposentado
+enum FuncionarioExecEstado FuncExecAgendada..FuncExecCancelada
+enum FuncionarioGatilho FuncGatAgenda..FuncGatRecuperacao
+enum FuncionarioErroCodigo FuncErrCorpoInvalido..FuncErrInterno
+enum ChatKind ChatTurnStart..ChatQueue
+enum ChatAskKind AskPermission..AskPlan
+enum ChatToolStatus ToolRunning..ToolWaiting
+enum ChatArtifactClass ArtifactInline..ArtifactPanel
+enum ChatBlockType BlockText..BlockThinking
+enum ChatQueueAction QueueEnqueued..QueueLost
+enum ErrorCode Code* +stale_version +critico_nao_confirmado
+enum EventType Event*
+enum PRState PRAberto..PRFechado
+enum ChecksState ChecksOK..ChecksNenhum
+
+# nomes diferentes no TS (o app usa o nome em português)
+nome Effort Esforco
+nome EffortSession EsforcoSessao
+nome EffortApproval EsforcoAprovacao
+nome EffortDecideRequest EsforcoDecisao
+nome EffortHoldRequest EsforcoHoldRequest
+nome EffortIntegrateResponse EsforcoIntegracao
+nome EffortList EsforcoLista
+nome EffortLote EsforcoLote
+nome EffortOption EsforcoOpcao
+nome EffortPedido EsforcoPedido
+nome EffortPedidoList EsforcoPedidoLista
+nome EffortPedidoRequest EsforcoPedidoRequest
+nome EffortPlan EsforcoPlano
+nome EffortPlanoArquivo EsforcoPlanoArquivo
+nome EffortProposal EsforcoProposta
+nome EffortQuestion EsforcoPergunta
+nome EffortAnswer EsforcoResposta
+nome EffortResumo EsforcoResumo
+nome ResumoDecisao EsforcoResumoDecisao
+nome ResumoPlano EsforcoResumoPlano
+
+# structs do Go que o TS não espelha. Só entra aqui o que o types.manual.ts já declara melhor (motivo na linha acima de cada uma).
+# StreamControl: o TS usa a união discriminada escrita à mão em types.manual.ts (resize | exit); a struct Go é o formato plano do fio.
+ignorar StreamControl
+
+# tipo TS do campo (alias de enum, união inline, nulo): o Go só diz string/ponteiro
+campo Session.area Area
+campo Session.agent Agent
+campo Session.effort Effort
+campo Session.status SessionStatus
+campo Session.mode SessionMode
+campo GitPR.state PRState
+campo GitChecks.state ChecksState
+campo CreateSessionRequest.area Area
+campo CreateSessionRequest.agent Agent
+campo CreateSessionRequest.effort Effort
+campo CreateSessionRequest.mode SessionMode
+campo CreateSessionRequest.papel PapelCiclo
+campo Conector.origem "claude.ai" | "usuario" | "projeto" | "plugin"
+campo Conector.estado "ok" | "erro" | "precisa_login"
+campo ConectorLigarResponse.aplica_em "agora" | "proximo_turno"
+campo Skill.origem "usuario" | "projeto" | "plugin"
+campo OrchestratorRequest.children "end" | "keep"
+campo SessionOutput.source "transcript" | "tela"
+campo QueueItem.kind QueueKind
+campo QueueItem.risk Risk
+campo QueueItem.status QueueStatus
+campo DecideRequest.decision Decision
+campo Account.provider Provider
+campo Account.quota_status QuotaStatus
+campo Account.login AccountLogin
+campo Account.folder AccountFolder
+campo Account.quota_reason QuotaReason
+campo AccountLoginFlow.state AccountLoginFlowState
+campo AccountSuggestion.provider Provider
+campo AccountSuggestion.login AccountLogin
+campo SetupAction.tipo "url" | "comando" | "aba"
+campo SetupItem.estado SetupEstado
+campo CostTokenSeries.granularity "day" | "hour"
+campo HistoryItem.area Area
+campo HistoryItem.agent Agent
+campo PreviewResponse.source SummarySource
+campo RenewRequest.mode "terminal" | "chat"
+campo SearchHit.status SessionStatus
+campo SearchHit.area Area
+campo SearchHit.agent Agent
+campo TimelineItem.type TimelineType
+campo AwakeDisplayRequest.ligado boolean
+campo AutoResumeRequest.ligado boolean
+campo OrchestrationAuto.modo OrquestracaoAutoModo
+campo OrchestrationAutoRequest.modo OrquestracaoAutoModo
+campo ModelInfo.agent Agent
+campo ModelInfo.efforts Effort[]
+campo ConsumoAjustesRequest.budget_tolerance number
+campo ConsumoAjustesRequest.context_ceiling number
+campo SessionBudget.state BudgetState
+campo BudgetRequest.budget_usd number
+campo RotationInfo.state RotationState
+campo SessionBudgetData.level "aviso" | "esgotado"
+campo EffortPlan.risk RiscoPlano
+campo EffortPlan.state "pendente" | "rodando" | "concluido" | "encerrado"
+campo EffortProposal.kind "plano" | "corte"
+campo EffortApproval.decision "aprovar" | "ajustar" | "recusar"
+campo EffortSession.papel PapelCiclo
+campo EffortSession.status SessionStatus
+campo EffortSession.alert "aviso" | "esgotado"
+campo Effort.state EsforcoEstado
+campo Effort.pending "plano" | "corte"
+campo EffortLote.result "mergeado" | "falhou" | "cancelado"
+campo VerificacaoItem.tipo "cmd" | "arquivo" | "pr" | "texto"
+campo VerificacaoItem.status "passou" | "falhou" | "nao_verificavel"
+campo VerificacaoPronto.status "passou" | "falhou" | "nao_verificavel"
+campo ResumoDecisao.origem "ciclo" | "coordenacao"
+campo EffortPedido.estado "pendente" | "entregue"
+campo AvisoRetido.motivo "mae_ativa_sem_evento" | "hooks_fora"
+campo ErrorBody.code ErrorCode
+campo SessionStatusData.status SessionStatus
+campo SessionStatusData.previous SessionStatus
+campo FuncionarioErro.codigo FuncionarioErroCodigo
+campo Funcionario.tipo FuncionarioTipo
+campo Funcionario.politica_perdida "recuperar_uma" | "pular"
+campo Funcionario.aviso "sempre" | "so_alerta" | "nunca"
+campo Funcionario.estado FuncionarioEstado
+campo FuncionarioEntrada.tipo FuncionarioTipo
+campo FuncionarioEntrada.politica_perdida "recuperar_uma" | "pular"
+campo FuncionarioEntrada.aviso "sempre" | "so_alerta" | "nunca"
+campo FuncionarioEstadoRequest.estado "ativo" | "pausado" | "aposentado"
+campo FuncionarioExecucao.gatilho FuncionarioGatilho
+campo FuncionarioExecucao.estado FuncionarioExecEstado
+campo FuncionarioCadernoItem.origem "execucao" | "conversa" | "dono"
+campo ChatEvent.kind ChatKind
+campo ChatEvent.role "user" | "assistant"
+campo ChatBlock.type ChatBlockType
+campo ChatToolEvent.status ChatToolStatus
+campo ChatAskEvent.kind ChatAskKind
+campo ChatResolved.decision Decision
+campo ChatArtifactEvent.type "html" | "md" | "svg" | "image"
+campo ChatArtifactEvent.size_class ChatArtifactClass
+campo ChatBgTask.status "running" | "done" | "failed"
+campo ChatCompactEvent.trigger "manual" | "auto"
+campo ChatQueueEvent.action ChatQueueAction
+campo PermissionModeRequest.mode "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions"
+campo ModeRequest.mode SessionMode
+campo UpdateSessionRequest.effort Effort
+campo SalvarCredencialResponse.pedido_status QueueStatus
+
+# opcionalidade: o TS marca como ausente em daemon antigo o que o Go sempre envia (sem omitempty)
+opcional Session.orchestrator_reason
+opcional Session.mode
+opcional Session.orchestrator_pending
+opcional Session.lean
+opcional Session.skills
+opcional Session.chrome
+opcional Session.stopped_reason
+opcional Session.children_stopped
+opcional Session.alive_children
+opcional Session.stopped_at
+opcional Session.cache_frio_desde
+opcional Session.custo_retomar_usd
+opcional Session.children_active
+opcional Session.cost_total_usd
+opcional Session.renewed_from
+opcional Session.forked_from
+opcional Session.git
+opcional CreateSessionRequest.prompt
+opcional Account.no_automation
+opcional CostSummary.by_account
+opcional CostSummary.tokens_series
+opcional ConsumoAjustesRequest.budget_tolerance
+opcional ConsumoAjustesRequest.context_ceiling
+opcional Saude.hooks_silenciosos
+opcional Saude.avisos_retidos
+opcional Saude.backup

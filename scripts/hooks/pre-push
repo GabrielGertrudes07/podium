@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Trava local: sem push direto na main (a proteção do GitHub exige plano Pro em repo privado).
+while read -r _ _ remote_ref _; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "Push direto na main bloqueado: abra um PR (scripts/preflight.sh verde antes)." >&2
+    exit 1
+  fi
+done
