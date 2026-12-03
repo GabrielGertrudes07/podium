@@ -62,7 +62,7 @@ export function WorktreeRemoveDialog({ cfg, session, onClose, onRemoved }: Props
         <p className="mt-2 text-muted-foreground">Nada fora dessa pasta é tocado. Sem força: alteração não commitada e arquivo ignorado que não dá para recriar (como .env) bloqueiam a remoção.</p>
       </div>
       {!podeRemover && (
-        <div role="status" data-testid="wt-bloqueios" className="mt-3 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <div role="status" data-testid="wt-bloqueios" className="mt-3 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           <p className="font-medium">Não dá para remover agora:</p>
           <ul className="list-disc pl-5">
             {(bloqueios.length > 0 ? bloqueios : ["o daemon ainda não considera o worktree removível"]).map((b) => (

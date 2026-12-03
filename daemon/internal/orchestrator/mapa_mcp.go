@@ -3,11 +3,14 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/ciclo"
 )
 
 // avisoSobreposicao (plano 91.8) consulta o mapa de arquivos do daemon antes de abrir um plano e devolve o texto do aviso
@@ -53,4 +56,22 @@ func FormatarSobreposicao(o api.Overlaps) string {
 		b.WriteString("\naviso parcial: " + o.Reason)
 	}
 	return b.String()
+}
+
+// avisoCamposDoPlano (plano 190) diz à orquestradora, na resposta do criar_sessao, como o daemon trata o plano: antigo (sem Recursos e
+// Depende de) ou em série (sem arquivos ou sem recursos). "" = declarado por inteiro ou arquivo ilegível (o daemon decide de qualquer jeito).
+func avisoCamposDoPlano(plano string) string {
+	f, err := os.Open(plano)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return ""
+	}
+	if d := ciclo.LerCampos(string(b)).Descricao(); d != "" {
+		return "\naviso: " + d
+	}
+	return ""
 }

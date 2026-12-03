@@ -7,7 +7,10 @@ export interface Layout {
 }
 
 export const CHAVE_LAYOUT = "podium.layout.v1";
-export const PADRAO: Layout = { esq: 280, dir: 280 };
+/** Plano 267: 320/300 (era 280/280) para caber a fonte maior; o clamp abaixo continua limitando em janela pequena. */
+export const PADRAO: Layout = { esq: 320, dir: 300 };
+/** Padrão antigo (plano 86): se foi ele que ficou salvo, ninguém escolheu aquela largura, então vale o novo padrão. */
+const PADRAO_ANTIGO: Layout = { esq: 280, dir: 280 };
 export const MIN_LATERAL = 220;
 export const MAX_FRACAO = 0.5;
 export const MIN_CENTRO = 360;
@@ -48,6 +51,7 @@ export function lerLayout(storage?: Pick<Storage, "getItem">): Layout {
     const bruto = s.getItem(CHAVE_LAYOUT);
     if (!bruto) return { ...PADRAO };
     const o = JSON.parse(bruto) as Partial<Layout> | null;
+    if (o?.esq === PADRAO_ANTIGO.esq && o?.dir === PADRAO_ANTIGO.dir) return { ...PADRAO };
     return { esq: valido(o?.esq) ? o.esq : PADRAO.esq, dir: valido(o?.dir) ? o.dir : PADRAO.dir };
   } catch {
     return { ...PADRAO };

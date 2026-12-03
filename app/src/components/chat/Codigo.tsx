@@ -41,7 +41,7 @@ export function Codigo({ codigo, linguagem, realcarAgora = true }: { codigo: str
           {copiado ? "Copiado" : "Copiar"}
         </button>
       </div>
-      <pre className="m-0 overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.6]">
+      <pre className="m-0 scroll-x px-3 py-2.5 font-mono text-[12.5px] leading-[1.6]">
         {html !== null ? <code className={`hljs language-${linguagem}`} dangerouslySetInnerHTML={{ __html: html }} /> : <code>{codigo}</code>}
       </pre>
     </div>

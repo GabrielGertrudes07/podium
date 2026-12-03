@@ -2,16 +2,21 @@ package cost
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -235,7 +240,10 @@ func (q *QuotaCache) Get(ctx context.Context, account string) (Reading, error) {
 	back := q.backoff(r.failures+1, ferr)
 	msg := ferr.Error()
 	if len(msg) > 200 {
-		msg = msg[:200]
+		msg = strings.ToValidUTF8(msg[:200], "")
+	}
+	if msg != r.errMsg.String { // plano 258: registra a causa quando ela muda (sem repetir a cada recuo); a mensagem nunca leva segredo
+		log.Printf("podiumd: cota da conta %s: %s", account, msg)
 	}
 	_, err = q.Store.DB.Exec(`INSERT INTO cost_quota(account,attempted_at,status,error,failures,retry_until,reason) VALUES (?,?,'degradada',?,1,?,?)
 		ON CONFLICT(account) DO UPDATE SET attempted_at=excluded.attempted_at, status='degradada', error=excluded.error,
@@ -285,7 +293,86 @@ func (q *QuotaCache) backoff(failures int, err error) time.Duration {
 	if errors.Is(err, ErrNotLoggedIn) && d > semLoginRecuoMax {
 		d = semLoginRecuoMax
 	}
+	// Plano 258: falha de rede é do lado de cá (nem chegou ao provedor), não carga nele. Com o exponencial, uma hora sem rede deixava a cota
+	// degradada (e nenhuma conta livre para a troca automática) até 1 h depois de a rede voltar.
+	if errors.Is(err, ErrRede) && d > redeRecuoMax {
+		d = redeRecuoMax
+	}
 	return d
+}
+
+// ErrRede (plano 258): a consulta não teve resposta do provedor (nome, conexão, TLS ou prazo esgotado). Antes o erro do http.Client era
+// engolido e a causa nunca aparecia; agora a mensagem diz a causa, a fase e os tempos, sem URL, cabeçalho nem credencial.
+var ErrRede = errors.New("falha de rede ao consultar a cota")
+
+// redeRecuoMax é o teto do recuo quando a consulta nem chegou ao provedor (ver backoff).
+const redeRecuoMax = 2 * time.Minute
+
+// faseDaConsulta guarda até onde a requisição chegou (httptrace). Os ganchos podem rodar depois do fim do Do (a discagem segue em segundo
+// plano), por isso o mutex.
+type faseDaConsulta struct {
+	mu   sync.Mutex
+	nome string
+}
+
+func (f *faseDaConsulta) set(n string) {
+	f.mu.Lock()
+	f.nome = n
+	f.mu.Unlock()
+}
+
+func (f *faseDaConsulta) atual() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nome
+}
+
+func (f *faseDaConsulta) trace() *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		DNSStart:          func(httptrace.DNSStartInfo) { f.set("resolvendo o nome") },
+		ConnectStart:      func(string, string) { f.set("conectando") },
+		TLSHandshakeStart: func() { f.set("negociando TLS") },
+		GotConn: func(i httptrace.GotConnInfo) {
+			if i.Reused {
+				f.set("enviando (conexão reaproveitada)")
+			} else {
+				f.set("enviando")
+			}
+		},
+		WroteRequest: func(httptrace.WroteRequestInfo) { f.set("esperando a resposta") },
+	}
+}
+
+// erroDeRede embrulha a falha do http.Client em ErrRede com a causa legível. Só usa tipos de erro e tempos: nada da URL nem da credencial.
+func erroDeRede(err error, fase string, token, total time.Duration) error {
+	r := func(d time.Duration) time.Duration { return d.Round(10 * time.Millisecond) }
+	return fmt.Errorf("%w: %s (fase: %s; token %s, total %s)", ErrRede, causaDeRede(err), fase, r(token), r(total))
+}
+
+func causaDeRede(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var ne net.Error
+	switch {
+	case errors.As(err, &dns):
+		if dns.IsTimeout {
+			return "tempo esgotado ao resolver o nome do servidor"
+		}
+		return "nome do servidor não resolvido"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "conexão recusada"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.EADDRNOTAVAIL):
+		return "rede inalcançável"
+	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "conexão derrubada"
+	case errors.As(err, &cert):
+		return "certificado TLS recusado"
+	case errors.Is(err, context.Canceled):
+		return "consulta cancelada por quem pediu"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return "tempo esgotado"
+	}
+	return "falha de conexão"
 }
 
 // HTTPFetcher lê o uso 5 h/7 d no endpoint do provedor (contrato do endpoint de uso do provedor).
@@ -302,10 +389,12 @@ func (h *HTTPFetcher) Fetch(ctx context.Context, account string) (QuotaUsage, er
 	if h.Token == nil {
 		return QuotaUsage{}, errors.New("sem fonte de credencial para a conta")
 	}
+	inicio := time.Now()
 	tok, err := h.Token(ctx, account)
 	if err != nil {
 		return QuotaUsage{}, err
 	}
+	durToken := time.Since(inicio)
 	url := h.URL
 	if url == "" {
 		url = defaultUsageURL
@@ -321,9 +410,11 @@ func (h *HTTPFetcher) Fetch(ctx context.Context, account string) (QuotaUsage, er
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("User-Agent", "podiumd")
+	fase := &faseDaConsulta{nome: "antes de conectar"}
+	req = req.WithContext(httptrace.WithClientTrace(ctx, fase.trace()))
 	resp, err := cl.Do(req)
 	if err != nil {
-		return QuotaUsage{}, errors.New("falha de rede ao consultar a cota") // sem detalhes da URL/credencial
+		return QuotaUsage{}, erroDeRede(err, fase.atual(), durToken, time.Since(inicio))
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

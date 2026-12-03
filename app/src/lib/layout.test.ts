@@ -61,6 +61,10 @@ describe("lerLayout / salvarLayout", () => {
   it("um campo bom e outro ruim: aproveita o bom", () => {
     expect(lerLayout(mem('{"esq":280,"dir":"x"}'))).toEqual({ esq: 280, dir: PADRAO.dir });
   });
+  it("o padrão antigo (280/280, plano 86) salvo vira o padrão novo; outra largura escolhida é respeitada", () => {
+    expect(lerLayout(mem('{"esq":280,"dir":280}'))).toEqual({ esq: 320, dir: 300 });
+    expect(lerLayout(mem('{"esq":280,"dir":300}'))).toEqual({ esq: 280, dir: 300 });
+  });
   it("storage que lança: padrão na leitura e silêncio na gravação", () => {
     const quebrado = {
       getItem: () => {

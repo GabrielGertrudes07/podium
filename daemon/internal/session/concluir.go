@@ -151,6 +151,9 @@ func (m *Manager) concluirSeCabe(ctx context.Context, id string, now time.Time) 
 	if err != nil || now.Sub(t0) < m.opt.ConcluirGrace {
 		return false
 	}
+	if x.Concluded && m.conferirAntesDeEncerrar(ctx, x, since) { // plano 195: devolve à executora ou escala à mãe; não encerra
+		return false
+	}
 	porque := "a sessão reportou concluida=true e parou"
 	if !x.Concluded {
 		p, motivo := m.confirmarPR(ctx, x, rel)

@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   const bin = join(tmp, "podiumd");
   execFileSync("go", ["build", "-o", bin, "./cmd/podiumd"], { cwd: daemonDir });
   addr = `127.0.0.1:${await freePort()}`;
-  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist"), PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
+  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist"), PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;

@@ -99,7 +99,7 @@ describe("tela inteira (plano 30)", () => {
     expect(screen.queryByTestId("barra-tela-inteira")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Custo", selected: true })).toBeInTheDocument();
     expect(colunas().style.getPropertyValue("--col-esq")).toBe(antes);
-    expect(cartao(b)).toHaveClass("ring-1"); // continua a selecionada
+    expect(cartao(b)).toHaveClass("bg-superficie-3"); // continua a selecionada
     expect(document.activeElement).toBe(cartao(b));
     expect(screen.queryByTestId("terminal-mock")).not.toBeInTheDocument(); // a aba Custo não tem terminal
   });
@@ -140,7 +140,7 @@ describe("tela inteira (plano 30)", () => {
     await u.click(cartao(b));
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(emTela()).toBe(false);
-    expect(cartao(b)).toHaveClass("ring-1");
+    expect(cartao(b)).toHaveClass("bg-superficie-3");
   });
 
   it("Ctrl+Q com o foco fora do terminal (na barra) também volta; ⌘Q não faz nada no app", async () => {
@@ -160,7 +160,7 @@ describe("tela inteira (plano 30)", () => {
     fireEvent.keyDown(cartao(b), { key: "q", ctrlKey: true });
     expect(emTela()).toBe(false);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(cartao(b)).toHaveClass("ring-1");
+    expect(cartao(b)).toHaveClass("bg-superficie-3");
   });
 
   it("clique simples só seleciona; duplo clique no cartão (fora do título) entra; duplo clique no título renomeia e não entra", async () => {
@@ -203,6 +203,9 @@ describe("tela inteira (plano 30)", () => {
     const ev = FakeWS.instances.find((w) => w.url.endsWith("/v1/events"))!;
     act(() => ev.open());
     act(() => ev.drop());
+    // plano 237: a queda marca "sem conexão"; só a reconexão (nova instância abre) recarrega a lista sem a sessão
+    await waitFor(() => expect(FakeWS.instances.length).toBeGreaterThan(1), { timeout: 4000 });
+    act(() => FakeWS.instances[FakeWS.instances.length - 1].open());
     await waitFor(() => expect(emTela()).toBe(false), { timeout: 4000 });
   });
 

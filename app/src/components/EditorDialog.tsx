@@ -37,7 +37,7 @@ export function EditorDialog({ onClose }: { onClose: () => void }) {
                 setAtual(e.id);
                 salvarEditor(e.id);
               }}
-              className={cn("min-h-[44px] rounded-2xl border px-3 py-1.5 text-left font-medium", on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/60")}
+              className={cn("min-h-[44px] rounded-2xl border px-3 py-1.5 text-left font-medium", on ? "border-foreground/50 bg-muted" : "border-border hover:bg-muted/60")}
             >
               {e.rotulo}
             </button>

@@ -17,6 +17,7 @@ export function StatusDot({
   semCorte = false,
   quebra = false,
   dica,
+  semPonto = false,
 }: {
   status: SessionStatus;
   withText?: boolean;
@@ -29,15 +30,19 @@ export function StatusDot({
   quebra?: boolean;
   /** Plano 62: tooltip livre (ex.: "esperando: preflight · há 12 min"); vence o do motivo. */
   dica?: string;
+  /** Plano 172: estado sem importância (parada, encerrada) some da tela; o texto continua para o leitor de tela. */
+  semPonto?: boolean;
 }) {
   const tk = STATUS_TOKEN[status];
   const texto = rotulo ?? STATUS_TEXT[status];
   return (
     <span className={cn("inline-flex max-w-full gap-1.5", quebra ? "items-baseline" : "items-center", !semCorte && "min-w-0")} title={dica || (motivo ? `parou: ${motivo}` : undefined)}>
+      {!semPonto && (
       <i
         aria-hidden="true"
         className={cn("h-2 w-2 flex-none rounded-full transition-colors [transition-duration:var(--dur-media)] motion-reduce:transition-none", BG[tk], status === "ativa" && "pulse", status === "precisa_voce" && "anim-destaque")}
       />
+      )}
       {withText ? <span className={cn("text-[11px]", quebra ? "min-w-0 break-words" : semCorte ? "whitespace-nowrap" : "truncate", TX[tk])}>{texto}</span> : <span className="sr-only">{texto}</span>}
       {motivo && withText && <span className="sr-only">{`, parou: ${motivo}`}</span>}
     </span>

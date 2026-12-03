@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -222,6 +223,32 @@ func (s *Service) Notify(kind Kind, key string) {
 	}
 	s.mu.Unlock()
 	s.enqueue(job{kind: kind, key: key})
+}
+
+// NotifySessao é o Notify cujo clique abre a sessão (deep link /#sessao=<id>).
+func (s *Service) NotifySessao(kind Kind, key, sessaoID string) {
+	m, ok := Mensagens[kind]
+	if !ok {
+		return
+	}
+	m.URL = urlDaSessao(sessaoID)
+	b, _ := json.Marshal(m)
+	s.mu.Lock()
+	k := strconv.Itoa(int(kind)) + "|" + key
+	if key != "" {
+		if s.seen[k] {
+			s.mu.Unlock()
+			return
+		}
+		s.seen[k] = true
+		s.ord = append(s.ord, k)
+		if len(s.ord) > 512 {
+			delete(s.seen, s.ord[0])
+			s.ord = s.ord[1:]
+		}
+	}
+	s.mu.Unlock()
+	s.enqueue(job{kind: kind, key: key, plain: b})
 }
 
 func (s *Service) enqueue(j job) {

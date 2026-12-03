@@ -199,3 +199,9 @@ export const STATUS_TOKEN: Record<SessionStatus, "run" | "wait" | "idle" | "done
   parada: "idle",
   encerrada: "done",
 };
+
+/** Plano 175: sessões vivas que esperam o dono (status `precisa_voce`, ou com pedido pendente na fila): o número no item Sessões e o ponto na lista. */
+export function sessoesEsperando(map: SessionMap, pendentes: { session_id: string; status: string }[] = []): Session[] {
+  const comPedido = new Set(pendentes.filter((p) => p.status === "pendente").map((p) => p.session_id));
+  return Object.values(map).filter((s) => s.status !== "encerrada" && (s.status === "precisa_voce" || comPedido.has(s.id)));
+}

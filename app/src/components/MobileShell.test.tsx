@@ -116,98 +116,93 @@ describe("MobileShell: chat", () => {
   });
 });
 
-describe("MobileShell: fila", () => {
-  async function abreFila() {
+// Plano 175: a aba Fila saiu; o pedido aparece na sessão a que pertence (aqui, sessão em terminal: faixa acima do texto).
+describe("MobileShell: pedidos na sessão (sem aba Fila)", () => {
+  async function abreSessao() {
     await abreLista();
-    await userEvent.click(screen.getByRole("button", { name: /^Fila/ }));
+    await userEvent.click(screen.getByText("Pede aprovação"));
+    return await screen.findByTestId("faixa-pedidos");
   }
 
-  it("mostra contagem na aba e vazio quando não há nada", async () => {
-    fila = [pedido({ session_id: pede.id, command: "ls" })];
+  it("não há aba Fila nem Esforços; o item Sessões leva o número de sessões que esperam", async () => {
+    fila = [pedido({ session_id: pede.id, command: "ls" }), pedido({ session_id: pede.id, command: "pwd" })];
     await abreLista();
-    expect(await screen.findByTestId("contagem-fila")).toHaveTextContent("1");
-    fila = [];
+    const nav = screen.getByRole("navigation", { name: "Seções" });
+    expect(within(nav).queryByRole("button", { name: /^Fila/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: /Esforços/ })).toBeNull();
+    // 'pede' (precisa_voce, com 2 pedidos) conta 1; o 'parada' e o 'ativa' não esperam
+    expect(await screen.findByTestId("contagem-sessoes")).toHaveTextContent("1");
   });
 
-  it("mostra o comando EXATO (nunca só a prévia) e a prévia à parte, ambos como texto", async () => {
-    fila = [pedido({ session_id: pede.id, risk: "medio", command: "docker compose up -d <b>x</b>", preview: "Sobe 1 container" })];
-    await abreFila();
-    expect(await screen.findByLabelText("Comando exato")).toHaveTextContent("docker compose up -d <b>x</b>");
-    expect(screen.getByLabelText("Prévia do efeito")).toHaveTextContent("Sobe 1 container");
-    expect(document.querySelector("b")).toBeNull();
-  });
-
-  it("risco baixo: um toque em Aprovar chama decide e tira o item", async () => {
-    const it = pedido({ session_id: pede.id, risk: "baixo", command: "ls -la" });
+  it("mostra o comando como texto na faixa da sessão; risco baixo: um toque em Aprovar decide", async () => {
+    const it = pedido({ session_id: pede.id, risk: "baixo", command: "ls -la <b>x</b>" });
     fila = [it];
     daemon((u) => (u.includes("/decide") ? json({ ...it, status: "aprovado", reason: "dono" }) : undefined));
-    await abreFila();
-    expect(await screen.findByText("ls -la")).toBeInTheDocument();
+    const faixa = await abreSessao();
+    expect(faixa).toHaveTextContent("ls -la <b>x</b>");
+    expect(document.querySelector("b")).toBeNull();
+    await userEvent.click(within(faixa).getByRole("button", { name: "Aprovar" }));
+    await waitFor(() => expect(screen.queryByTestId("faixa-pedidos")).toBeNull());
+    expect(JSON.parse(chamadas.find((c) => c.url.includes("/decide"))!.body!)).toEqual({ decision: "aprovar" });
+  });
+
+  it("risco ALTO exige segundo toque: o primeiro só arma", async () => {
+    const it = pedido({ session_id: pede.id, risk: "alto", command: "rm -rf dist" });
+    fila = [it];
+    daemon((u) => (u.includes("/decide") ? json({ ...it, status: "aprovado", reason: "dono" }) : undefined));
+    await abreSessao();
     await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
-    await waitFor(() => expect(screen.getByTestId("fila-vazia")).toBeInTheDocument());
-    const dec = chamadas.find((c) => c.url.includes("/decide"))!;
-    expect(JSON.parse(dec.body!)).toEqual({ decision: "aprovar" });
+    expect(chamadas.some((c) => c.url.includes("/decide"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Entendo o risco alto: confirmar" }));
+    await waitFor(() => expect(chamadas.some((c) => c.url.includes("/decide"))).toBe(true));
+  });
+
+  it("recusar risco alto não pede confirmação extra", async () => {
+    const it = pedido({ session_id: pede.id, risk: "alto", command: "rm -rf dist" });
+    fila = [it];
+    daemon((u) => (u.includes("/decide") ? json({ ...it, status: "negado", reason: "dono" }) : undefined));
+    await abreSessao();
+    await userEvent.click(screen.getByRole("button", { name: "Recusar" }));
+    await waitFor(() => expect(JSON.parse(chamadas.find((c) => c.url.includes("/decide"))!.body!)).toEqual({ decision: "negar" }));
   });
 
   it("pedido para virar orquestradora: cartão com os dois botões; Continuar aqui nega", async () => {
     const it = pedido({ session_id: pede.id, kind: "virar_orquestradora", command: "duas frentes: relatório e login" });
     fila = [it];
     daemon((u) => (u.includes("/decide") ? json({ ...it, status: "negado", reason: "dono" }) : undefined));
-    await abreFila();
+    await abreSessao();
     const cartao = await screen.findByTestId("cartao-virar-orquestradora");
     expect(cartao).toHaveTextContent("duas frentes: relatório e login");
-    expect(cartao).toHaveTextContent("Orquestradora é a sessão que planeja");
-    expect(screen.queryByLabelText("Comando exato")).not.toBeInTheDocument();
     await userEvent.click(within(cartao).getByRole("button", { name: "Continuar aqui" }));
-    await waitFor(() => expect(screen.getByTestId("fila-vazia")).toBeInTheDocument());
-    expect(JSON.parse(chamadas.find((c) => c.url.includes("/decide"))!.body!)).toEqual({ decision: "negar" });
-    fila = [];
-  });
-
-  it("risco ALTO exige segunda confirmação: o primeiro toque não decide", async () => {
-    const it = pedido({ session_id: pede.id, risk: "alto", command: "rm -rf dist" });
-    fila = [it];
-    daemon((u) => (u.includes("/decide") ? json({ ...it, status: "aprovado", reason: "dono" }) : undefined));
-    await abreFila();
-    await userEvent.click(await screen.findByRole("button", { name: "Aprovar" }));
-    expect(chamadas.some((c) => c.url.includes("/decide"))).toBe(false);
-    const grupo = screen.getByRole("group", { name: "Confirmar risco alto" });
-    await userEvent.click(within(grupo).getByRole("button", { name: "Cancelar" }));
-    expect(chamadas.some((c) => c.url.includes("/decide"))).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
-    await userEvent.click(screen.getByRole("button", { name: "Sim, aprovar" }));
-    await waitFor(() => expect(chamadas.some((c) => c.url.includes("/decide"))).toBe(true));
-  });
-
-  it("negar risco alto não pede confirmação extra (negar é o lado seguro)", async () => {
-    const it = pedido({ session_id: pede.id, risk: "alto", command: "rm -rf dist" });
-    fila = [it];
-    daemon((u) => (u.includes("/decide") ? json({ ...it, status: "negado", reason: "dono" }) : undefined));
-    await abreFila();
-    await userEvent.click(await screen.findByRole("button", { name: "Negar" }));
     await waitFor(() => expect(JSON.parse(chamadas.find((c) => c.url.includes("/decide"))!.body!)).toEqual({ decision: "negar" }));
   });
 
-  it("pergunta não se decide no celular: explica onde responder", async () => {
+  it("pergunta não vira botão na faixa (responde-se na sessão)", async () => {
     fila = [pedido({ session_id: pede.id, kind: "pergunta", command: "Qual pasta?" })];
-    await abreFila();
-    expect(await screen.findByText(/só se responde no terminal/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Aprovar" })).toBeNull();
+    await abreLista();
+    await userEvent.click(screen.getByText("Pede aprovação"));
+    expect(screen.queryByTestId("faixa-pedidos")).toBeNull();
   });
 
   it("os botões de decisão têm pelo menos 44 px de altura mínima (alvo de toque)", async () => {
     fila = [pedido({ session_id: pede.id, command: "ls" })];
-    await abreFila();
-    for (const nome of ["Aprovar", "Negar"]) expect(await screen.findByRole("button", { name: nome })).toHaveClass("min-h-[44px]");
+    await abreSessao();
+    for (const nome of ["Aprovar", "Recusar"]) expect(await screen.findByRole("button", { name: nome })).toHaveClass("min-h-[44px]");
   });
 
-  it("item que já foi decidido em outro lugar (409) é dito, sem fingir sucesso", async () => {
-    const it = pedido({ session_id: pede.id, command: "ls" });
-    fila = [it];
+  it("item já decidido em outro lugar (409) mostra o erro no cartão, sem fingir sucesso", async () => {
+    fila = [pedido({ session_id: pede.id, command: "ls" })];
     daemon((u) => (u.includes("/decide") ? json({ error: { code: "conflict", message: "já decidido" } }, 409) : undefined));
-    await abreFila();
-    await userEvent.click(await screen.findByRole("button", { name: "Aprovar" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("já estava decidido em outro lugar");
+    await abreSessao();
+    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
+    expect(await screen.findByTestId("ask-erro")).toBeInTheDocument();
+    expect(screen.getByTestId("faixa-pedidos")).toBeInTheDocument();
+  });
+
+  it("pedido de sessão que já saiu (sem mãe) aparece numa linha no topo da lista de Sessões", async () => {
+    fila = [pedido({ session_id: "0192f000-0000-7000-8000-00000000ffff", command: "echo orfao" })];
+    await abreLista();
+    expect(await screen.findByTestId("pedidos-sem-sessao")).toHaveTextContent("echo orfao");
   });
 });
 
@@ -245,7 +240,7 @@ describe("MobileShell: conexão", () => {
     const it = pedido({ session_id: pede.id, command: "ls" });
     fila = [it];
     await abreLista();
-    await screen.findByTestId("contagem-fila");
+    await screen.findByTestId("contagem-sessoes");
     const ws = FakeWS.instances.at(-1)!;
     act(() => ws.open());
     act(() => ws.drop());
@@ -254,8 +249,8 @@ describe("MobileShell: conexão", () => {
     });
     const novo = FakeWS.instances.at(-1)!;
     act(() => novo.open());
-    await userEvent.click(screen.getByRole("button", { name: /^Fila/ }));
-    expect(await screen.findAllByTestId("item-fila")).toHaveLength(1);
+    await userEvent.click(screen.getByText("Pede aprovação"));
+    expect(await screen.findAllByTestId("pedido-pendente")).toHaveLength(1);
   });
 });
 
@@ -277,5 +272,43 @@ describe("MobileShell: aparelho", () => {
     await userEvent.click(screen.getByRole("button", { name: "Aparelho" }));
     expect(await screen.findByTestId("texto-push")).toHaveTextContent("Instale o Podium na tela inicial");
     expect(screen.queryByRole("button", { name: /avisos/i })).toBeNull();
+  });
+});
+
+describe("MobileShell: conversa aberta por evento (plano 246)", () => {
+  const saidas = () => chamadas.filter((c) => c.url.includes("/output")).length;
+
+  it("parada com a conversa aberta não relê a cada 4 s; evento da sessão atualiza em < 2 s; poll lento só como rede", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await abreLista();
+    await u.click(screen.getByRole("button", { name: /Sessão ativa/ }));
+    await screen.findByText(/olá/);
+    const ws = FakeWS.instances[0];
+    ws.open();
+    await waitFor(() => expect(saidas()).toBeGreaterThan(0));
+    try {
+      const antes = saidas();
+      await act(async () => { await vi.advanceTimersByTimeAsync(55_000); });
+      expect(saidas() - antes).toBe(0); // 55 s parado: nenhuma leitura (antes eram ~15)
+      conversa = "Você: oi\nClaude: olá\nClaude: mensagem nova";
+      await act(async () => {
+        ws.recv(JSON.stringify({ type: "session.status", at: "2026-11-30T12:00:00Z", data: { session_id: ativa.id, status: "ativa" } }));
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(screen.getByText(/mensagem nova/)).toBeInTheDocument();
+      // evento de outra sessão não relê
+      const n = saidas();
+      await act(async () => {
+        ws.recv(JSON.stringify({ type: "session.status", at: "2026-11-30T12:00:01Z", data: { session_id: parada.id, status: "parada" } }));
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(saidas()).toBe(n);
+      // rede de segurança: 60 s sem evento relê uma vez
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(saidas() - n).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

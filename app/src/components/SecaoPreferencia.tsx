@@ -58,7 +58,7 @@ export function Interruptor({ marcado, erro, className, ...rest }: { marcado: bo
       {...rest}
       className={cn(
         "relative mt-0.5 h-6 w-11 flex-none rounded-full border transition-colors before:absolute before:-inset-2 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
-        marcado ? "border-primary bg-primary" : "border-border bg-muted",
+        marcado ? "border-primary bg-primary" : "border-controle bg-muted",
         erro && "border-err",
         className,
       )}
@@ -108,7 +108,7 @@ export function GrupoOpcoes<T extends string>({
             className={cn(
               "text-left disabled:opacity-60",
               comDescricao
-                ? cn("block w-full rounded-xl border px-3 py-2", on ? "border-primary bg-primary/10" : "border-border hover:bg-muted")
+                ? cn("block w-full rounded-xl border px-3 py-2", on ? "border-foreground/50 bg-muted" : "border-controle hover:bg-muted")
                 : cn("min-h-[32px] flex-1 rounded-full px-2 py-1 text-center text-[12px] font-medium", on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"),
             )}
           >

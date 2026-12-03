@@ -2,12 +2,13 @@
 // que o dono digitar entra na fila, com cancelar. Colar ou arrastar imagem vira bloco de imagem de verdade; PDF e imagem
 // grande passam pela cópia do daemon (/anexos); qualquer outro arquivo (plano 26) também, e vira chip com ícone, nome e tamanho.
 // O "+" abre Upload (⌘U), Skills e Conectores (MenuMais). `/` abre os comandos; `@` completa pastas (o daemon só lista diretórios).
+import { FaixaRolavel } from "../FaixaRolavel";
 import { CLASSE_COLUNA, margemColuna } from "./ColunaChat";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
-import type { AnexoSalvo, ChatAnexo, PedidoSalvo, PermissionModeRequest, Session, UpdateSessionRequest } from "@contrato/types";
+import type { Agora, AnexoSalvo, ChatAnexo, PedidoSalvo, PermissionModeRequest, Session, UpdateSessionRequest } from "@contrato/types";
 import { cn } from "@/lib/cn";
+import { CAIXA_MODAL, FUNDO_MODAL } from "@/components/Modal";
 import { rotuloModeloEsforco } from "@/lib/modelos";
-import { ditadoNoApp, estadoDoDitado, gravar, mensagemDeEstado, type Gravacao } from "@/lib/voz";
 import { PopoverCompositor } from "./PopoverCompositor";
 import { ChipPermissoes, SeletorModelo } from "./SeletorModelo";
 import { MAX_ANEXO } from "@/lib/anexo";
@@ -16,7 +17,13 @@ import { MenuMais, type MenuMaisDados } from "./MenuMais";
 import { caminhoDaMencao, comandosPara, IMAGENS_INLINE, lerComoBase64, MAX_IMAGEM_INLINE, mencaoNoCursor, prepararFotoCelular } from "@/lib/chat/compositor";
 import { pedidosPara, textoDoPedido } from "@/lib/chat/pedidos";
 import type { MensagemNaFila } from "@/hooks/useChat";
+import { MarcarPrint } from "../MarcarPrint";
 import { MiniaturaAmpliavel } from "./VisualizadorImagem";
+import { CartaoAgora } from "./CartaoAgora";
+import { ChipsResposta } from "./ChipsResposta";
+import { ehPerguntaDeAndamento } from "@/lib/chat/andamento";
+import type { Chip } from "@/lib/chat/chips";
+import { motivoSemConexao, useConexao } from "@/lib/conexao";
 import { EVENTO_SALVAR_RASCUNHOS } from "@/lib/versao";
 import { apagarRascunho, gravarRascunho, guardarAnexosPendentes, iniciarEnvio, lerAnexosPendentes, lerRascunho, limparRascunhosVelhos, type AnexoPendente } from "@/lib/rascunho";
 
@@ -39,7 +46,6 @@ interface Props {
   onParar: () => void;
   /** Plano 92: para o turno; o daemon entrega a fila inteira, junta, no turno seguinte. */
   onPararEEnviarFila?: () => void | Promise<void>;
-  onCancelarFila: (id: string) => void;
   /** Copia os bytes para a pasta de anexos do daemon e devolve o caminho. */
   copiar: (arquivo: File) => Promise<AnexoSalvo>;
   /** Pastas que combinam com o caminho (fscomplete). Opcional: sem isso o `@` não sugere. */
@@ -61,15 +67,23 @@ interface Props {
   onCredencial?: () => void;
   /** Plano 41: "Mandar credencial" no menu "+" (iniciativa do dono, sem pedido). Ausente: sem o item. */
   onMandarCredencial?: () => void;
+  /** Plano 177: busca o cartão "Agora" (só a orquestradora passa). Pergunta de andamento ("iai?") mostra o cartão antes de gastar um turno; nunca bloqueia o envio. */
+  agora?: () => Promise<Agora>;
+  /** Plano 177: respostas rápidas escolhidas por regra (ChatView). Só aparecem com o campo vazio. */
+  chips?: Chip[];
+  /** Plano 239: há um cartão de pergunta aberto. `pergunta` só vem com UMA pergunta (texto livre sem ambiguidade); `responder` fecha o cartão com o texto. */
+  perguntaPendente?: { pergunta?: string; responder: (texto: string) => Promise<void> };
 }
 
 type AnexoLocal = AnexoPendente; // previa: data URI da miniatura (só imagem inline)
 
 let contador = 0;
 
-export const Compositor = forwardRef<CompositorHandle, Props>(function Compositor({ pedidos = [], session, rodando, parando, fila, desabilitado, onEnviar, onParar, onPararEEnviarFila, onCancelarFila, copiar, completar, onTrocarModelo, onTrocarPermissao, onCredencial, onMandarCredencial, onRascunho, menuMais, celular = false }, ref) {
+export const Compositor = forwardRef<CompositorHandle, Props>(function Compositor({ pedidos = [], session, rodando, parando, fila, desabilitado, perguntaPendente, onEnviar, onParar, onPararEEnviarFila, copiar, completar, onTrocarModelo, onTrocarPermissao, onCredencial, onMandarCredencial, onRascunho, menuMais, celular = false, agora, chips = [] }, ref) {
+  const conexao = useConexao();
   const [texto, setTexto] = useState(() => lerRascunho(session.id));
   const [anexos, setAnexos] = useState<AnexoLocal[]>(() => lerAnexosPendentes(session.id));
+  const [marcando, setMarcando] = useState<AnexoLocal | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -80,9 +94,6 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
   const galeria = useRef<HTMLInputElement>(null);
   const arquivo = useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = useState(false);
-  const [voz, setVoz] = useState<"parado" | "gravando" | "transcrevendo">("parado");
-  const gravacao = useRef<Gravacao | null>(null);
-  useEffect(() => () => gravacao.current?.cancelar(), []);
 
   // Plano 04: rascunho por sessão. Os refs guardam o que está na tela para o flush ao trocar de sessão ou desmontar.
   const textoRef = useRef(texto);
@@ -183,13 +194,29 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
     a.style.height = `${Math.min(a.scrollHeight, 200)}px`;
   }, [texto]);
 
+  // Plano 179: a imagem marcada (marcas nos pixels; >1,5 MB já reduzida pelo mesmo caminho do #269) troca a original.
+  const aplicarMarcas = async (alvo: AnexoLocal, arq: File, legenda: string) => {
+    try {
+      if (arq.size > MAX_IMAGEM_INLINE) throw new Error("a imagem marcada passa de 5 MB");
+      const data = await lerComoBase64(arq);
+      setAnexos((l) => l.map((a) => (a.id === alvo.id ? { ...a, previa: `data:${arq.type};base64,${data}`, legenda, anexo: { name: arq.name, media_type: arq.type, data } } : a)));
+      setMarcando(null);
+    } catch (e) {
+      setAviso(`Não consegui aplicar as marcas: ${e instanceof Error ? e.message : "erro desconhecido"}.`);
+      setMarcando(null);
+    }
+  };
+
   const adicionar = async (arquivos: File[]) => {
     const erros: string[] = [];
     let ok = 0;
     for (let f of arquivos) {
-      const nome = f.name || "imagem";
+      let nome = f.name || "imagem";
       try {
         if (celular) f = await prepararFotoCelular(f); // foto da câmera: reduz antes (o celular não copia arquivo para o Mac)
+        // Plano 170: imagem que não cabe no bloco inline (5 MB; o daemon recusa acima de 8 MB) é reduzida em vez de virar cartão sem miniatura e sem ser vista pelo agente.
+        else if (IMAGENS_INLINE.has(f.type) && f.size > MAX_IMAGEM_INLINE) f = await prepararFotoCelular(f, MAX_IMAGEM_INLINE);
+        if (f.name && f.name !== nome && f.type === "image/jpeg") nome = f.name; // a extensão acompanha o formato novo
         if (IMAGENS_INLINE.has(f.type) && f.size <= MAX_IMAGEM_INLINE) {
           const data = await lerComoBase64(f);
           setAnexos((a) => [...a, { id: `a${++contador}`, nome, previa: `data:${f.type};base64,${data}`, anexo: { name: nome, media_type: f.type, data } }]);
@@ -216,42 +243,28 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
     },
   })); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Plano 88 (G.1): ditado. Toca para gravar, toca de novo para parar; o texto entra na caixa SEM enviar.
-  const alternarDitado = async () => {
-    if (voz === "transcrevendo") return;
-    if (voz === "gravando") {
-      const g = gravacao.current;
-      gravacao.current = null;
-      if (!g) return;
-      setVoz("transcrevendo");
-      const r = await g.parar();
-      setVoz("parado");
-      if (r.ok) {
-        setTexto((t) => (t && !/\s$/.test(t) ? `${t} ${r.texto}` : t + r.texto));
-        area.current?.focus();
-      } else {
-        setAviso(r.erro);
-      }
-      return;
-    }
-    setAviso(null);
-    const est = await estadoDoDitado();
-    const problema = est ? mensagemDeEstado(est) : "";
-    if (problema) {
-      setAviso(problema);
-      return;
-    }
-    try {
-      gravacao.current = await gravar();
-      setVoz("gravando");
-    } catch (e) {
-      setAviso(e instanceof Error ? e.message : "Não consegui abrir o microfone.");
-    }
-  };
-
   const vazio = texto.trim() === "" && anexos.length === 0;
-  const enviar = async (): Promise<boolean> => {
-    if (vazio || enviando || desabilitado) return false;
+  // Plano 177: cartão "Agora". `cartao` guarda o texto que o abriu: Enter de novo com o mesmo texto envia; editar o texto fecha.
+  const [cartao, setCartao] = useState<{ agora: Agora; texto: string } | null>(null);
+  useEffect(() => setCartao((c) => (c && c.texto !== texto.trim() ? null : c)), [texto]);
+  useEffect(() => setCartao(null), [session.id]);
+  const enviar = async (forcar = false): Promise<boolean> => {
+    if (vazio || enviando || desabilitado || conexao.semConexao) return false; // sem conexão o texto fica no campo (rascunho editável)
+    const t = texto.trim();
+    if (agora && !forcar && !rodando && anexos.length === 0 && !(cartao && cartao.texto === t) && ehPerguntaDeAndamento(t)) {
+      setEnviando(true);
+      try {
+        const a = await agora();
+        if (a.filhas.length > 0) {
+          setCartao({ agora: a, texto: t });
+          return false;
+        }
+      } catch {
+        // sem o cartão a pergunta segue como mensagem normal: o cartão é atalho, nunca depende do daemon
+      } finally {
+        setEnviando(false);
+      }
+    }
     setEnviando(true);
     setAviso(null);
     const enviado = texto;
@@ -261,7 +274,7 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
     const encerrarEnvio = iniciarEnvio(idEnvio, enviado); // troca no meio do envio: o texto já entregue não volta como rascunho da nova
     let ok = false;
     try {
-      ok = await onEnviar(texto.trim(), anexos.map((a) => a.anexo));
+      ok = await onEnviar([texto.trim(), ...anexos.map((a) => a.legenda).filter(Boolean)].join("\n\n"), anexos.map((a) => a.anexo));
     } finally {
       encerrarEnvio(ok);
     }
@@ -367,44 +380,75 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
     }
   };
 
+  const [respondendo, setRespondendo] = useState(false);
+  const [erroResposta, setErroResposta] = useState("");
+  const responderCartao = async () => {
+    if (!perguntaPendente?.pergunta || texto.trim() === "" || respondendo || desabilitado) return;
+    const enviado = texto;
+    setRespondendo(true);
+    setErroResposta("");
+    try {
+      await perguntaPendente.responder(enviado.trim());
+      apagarRascunho(session.id);
+      setTexto((t) => (t === enviado ? "" : t));
+    } catch {
+      setErroResposta("Não consegui responder a pergunta. Tente de novo ou responda no cartão.");
+    } finally {
+      setRespondendo(false);
+    }
+  };
+  const irAoCartao = () => {
+    const c = document.querySelector('[data-testid="ask-aberto"]');
+    (c as HTMLElement | null)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    (c as HTMLElement | null)?.focus?.();
+  };
   const pararMode = rodando && vazio;
   return (
-    <div data-testid="compositor" data-celular={celular ? "true" : undefined} onKeyDown={aoTeclarCompositor} className={cn("flex-none", celular ? "border-t border-border bg-background pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2" : "pb-4", margemColuna(celular))}>
+    <div data-testid="compositor" data-celular={celular ? "true" : undefined} onKeyDown={aoTeclarCompositor} className={cn("flex-none", celular ? "bg-superficie-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2" : "pb-3", margemColuna(celular))}>
       <div className={cn(CLASSE_COLUNA, "flex flex-col gap-2")}>
-        {fila.length > 0 && (
-          <ul data-testid="fila-chat" aria-label="Mensagens na fila" className="flex flex-col gap-1.5">
-            {fila.map((m) => (
-              <li key={m.id} className="flex items-center gap-2 rounded-[16px] border border-dashed border-border px-3 py-1.5 text-[13px] text-muted-foreground">
-                <span className="flex-none rounded-full bg-muted px-2 text-[11px]">Na fila</span>
-                <span className="min-w-0 flex-1 truncate">{m.texto || "(anexo)"}</span>
-                <button type="button" onClick={() => onCancelarFila(m.id)} aria-label={`Cancelar a mensagem na fila: ${m.texto.slice(0, 40)}`} className="min-h-[44px] flex-none rounded-full px-3 text-[12px] hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">
-                  Cancelar
-                </button>
-              </li>
-            ))}
-            {rodando && onPararEEnviarFila && (
-              <li className="flex justify-end">
-                <button type="button" onClick={() => void onPararEEnviarFila()} disabled={parando} title="Para o turno agora; o daemon manda as mensagens da fila juntas, em ordem, no turno seguinte" className="min-h-[44px] rounded-full border border-border px-3 text-[12px] text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 md:min-h-[32px]">
-                  {fila.length > 1 ? `Parar e enviar as ${fila.length}` : "Parar e enviar a fila"}
-                </button>
-              </li>
+        {perguntaPendente && (
+          <div data-testid="aviso-pergunta" role="status" className="flex flex-wrap items-center gap-2 rounded-[14px] border border-aviso-borda px-3 py-1.5 text-[12.5px] text-aviso-texto">
+            <span className="min-w-0 flex-1">
+              Há uma pergunta aberta acima: responda ali.{" "}
+              <button type="button" onClick={irAoCartao} className="min-h-[44px] underline md:min-h-0">Ir para a pergunta</button>
+            </span>
+            {perguntaPendente.pergunta && texto.trim() !== "" && (
+              <button type="button" disabled={respondendo || !!desabilitado} onClick={() => void responderCartao()} className="min-h-[44px] flex-none rounded-full border border-border px-3 hover:bg-muted md:min-h-[32px]">
+                Enviar como resposta
+              </button>
             )}
-          </ul>
+            {erroResposta && <span role="alert" className="basis-full text-err">{erroResposta}</span>}
+          </div>
         )}
         {aviso && (
-          <p role="alert" className="flex items-start gap-2 rounded-[14px] border border-wait/50 px-3 py-1.5 text-[12.5px] text-wait-text">
+          <p role="alert" className="flex items-start gap-2 rounded-[14px] border border-aviso-borda px-3 py-1.5 text-[12.5px] text-aviso-texto">
             <span className="min-w-0 flex-1">{aviso}</span>
             <button type="button" aria-label="Fechar aviso" onClick={() => setAviso(null)} className="flex-none px-1">×</button>
           </p>
         )}
         {celular && pedidos.length > 0 && (
-          <div data-testid="chips-pedidos" className="-mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1">
+          <FaixaRolavel externoClassName="mb-2" className="scroll-x px-1 pb-1"><div data-testid="chips-pedidos" className="flex flex-none gap-2">
             {pedidos.map((p) => (
               <button key={p.atalho} type="button" onClick={() => { setTexto(textoDoPedido(p)); area.current?.focus(); }} className="min-h-[44px] flex-none rounded-full border border-border bg-popover px-4 text-[13px]">
                 /{p.atalho}
               </button>
             ))}
-          </div>
+          </div></FaixaRolavel>
+        )}
+        {cartao && (
+          <CartaoAgora
+            agora={cartao.agora}
+            onFechar={() => setCartao(null)}
+            onPerguntar={() => { setCartao(null); void enviar(true); }}
+          />
+        )}
+        {!cartao && texto === "" && anexos.length === 0 && !desabilitado && chips.length > 0 && (
+          <ChipsResposta
+            chips={chips}
+            onEnviar={(frase) => void onEnviar(frase, [])}
+            onEditar={(frase) => { setTexto(frase); area.current?.focus(); }}
+            className={celular ? "-mx-1 flex-nowrap overflow-x-auto px-1 pb-1" : undefined}
+          />
         )}
         <div className="relative">
           {sugestoes.length > 0 && (
@@ -426,9 +470,9 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
             onDragOver={aoArrastar}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false); }}
             onDrop={aoSoltar}
-            className={cn("rounded-[24px] border bg-popover py-2.5 pl-4 pr-2.5 transition-colors focus-within:border-primary [transition-duration:var(--dur-rapida)]", arrastando ? "border-primary border-dashed bg-primary/5" : "border-border")}
+            className={cn("rounded-[24px] border bg-superficie-2 py-2 pl-4 pr-2.5 transition-colors focus-within:border-primary [transition-duration:var(--dur-rapida)]", arrastando ? "border-primary border-dashed bg-primary/5" : "border-transparent")}
           >
-            {arrastando && <p className="pb-1 text-[12.5px] text-primary" data-testid="soltar-aqui">Solte para anexar (qualquer arquivo, até 20 MB).</p>}
+            {arrastando && <p className="pb-1 text-[12.5px] text-foreground" data-testid="soltar-aqui">Solte para anexar (qualquer arquivo, até 20 MB).</p>}
             {anexos.length > 0 && (
               <div className="flex flex-wrap gap-2 pb-2" data-testid="anexos-chat">
                 {anexos.map((a) => (
@@ -444,11 +488,26 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
                         </span>
                       </span>
                     )}
+                    {a.previa && (
+                      <button type="button" data-testid="anexo-marcar" aria-label={`Marcar o print ${a.nome}`} onClick={() => setMarcando(a)} title="Marcar" className="absolute bottom-0.5 left-0.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded bg-foreground/80 text-background md:min-h-[24px] md:min-w-[24px] md:bottom-1 md:left-1">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-icone="lapis">
+                          <path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" />
+                          <path d="m15 5 4 4" />
+                        </svg>
+                      </button>
+                    )}
                     <button type="button" aria-label={`Tirar o anexo ${a.nome}`} onClick={() => setAnexos((x) => x.filter((y) => y.id !== a.id))} className="absolute -right-3.5 -top-3.5 grid h-11 w-11 place-items-center md:-right-1.5 md:-top-1.5 md:h-6 md:w-6">
                       <span aria-hidden="true" className="grid h-5 w-5 place-items-center rounded-full bg-foreground text-[12px] leading-none text-background">×</span>
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+            {marcando?.previa && (
+              <div role="dialog" aria-modal="true" aria-label="Marcar o print" className={cn("fixed inset-0 z-50 flex items-center justify-center p-4", FUNDO_MODAL)}>
+                <div className={cn("rounded-[22px] p-5", CAIXA_MODAL)}>
+                  <MarcarPrint key={marcando.id} src={marcando.previa} nome={marcando.nome} onCancelar={() => setMarcando(null)} onAplicar={(f, l) => void aplicarMarcas(marcando, f, l)} />
+                </div>
               </div>
             )}
             <textarea
@@ -462,7 +521,7 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
               rows={1}
               aria-label="Mensagem para a sessão"
               placeholder={desabilitado ?? (rodando ? `Escreva para entrar na fila… (Enter envia${onPararEEnviarFila ? ", ⌘Enter para e envia" : ""})` : "Peça algo para esta sessão… (Enter envia, Shift+Enter quebra a linha)")}
-              className={cn("block max-h-[200px] min-h-[30px] w-full resize-none bg-transparent py-1 leading-[1.5] outline-none placeholder:text-muted-foreground disabled:opacity-60", celular ? "text-[16px]" : "text-[14.5px]")}
+              className={cn("block max-h-[200px] min-h-[30px] w-full resize-none bg-transparent py-1 leading-[1.5] outline-none placeholder:text-muted-foreground disabled:opacity-60", "text-[16px]")}
             />
             <div className="mt-1 flex items-center gap-1.5">
               {celular && (
@@ -511,24 +570,14 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-[17px] w-[17px]"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
                 </button>
               )}
-              {/* Plano 88 (G.1): microfone (ditado local). Só no app do Mac; vira "parar" enquanto grava. */}
-              {!celular && ditadoNoApp() && (
-                <button type="button" onClick={() => void alternarDitado()} disabled={!!desabilitado || voz === "transcrevendo"} aria-pressed={voz === "gravando"} aria-label={voz === "gravando" ? "Parar o ditado" : voz === "transcrevendo" ? "Transcrevendo…" : "Ditar por voz"} title={voz === "gravando" ? "Gravando: toque para parar e transcrever" : "Ditar por voz (o texto entra na caixa; nada é enviado)"} data-testid="botao-ditado" data-estado={voz} className={cn("inline-flex h-8 w-8 flex-none items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60", voz === "gravando" ? "bg-err/15 text-err" : "text-muted-foreground hover:text-foreground")}>
-                  {voz === "transcrevendo" ? (
-                    <span aria-hidden="true" className="anim-spin inline-block h-3.5 w-3.5 rounded-full border-2 border-muted-foreground border-t-transparent" />
-                  ) : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn("h-[17px] w-[17px]", voz === "gravando" && "animate-pulse")}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-                  )}
-                </button>
-              )}
               <span className="flex-1" />
               {pararMode ? (
-                <button type="button" onClick={onParar} disabled={parando} title="Parar o turno (Esc)" className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-medium text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-[34px] md:px-3.5">
+                <button type="button" onClick={onParar} disabled={parando} title="Parar o turno (Esc)" className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[14px] font-medium text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-[34px] md:px-3.5">
                   <span aria-hidden="true" className="block h-3 w-3 rounded-[2px] bg-current" />
                   Parar
                 </button>
               ) : (
-                <button type="button" onClick={() => void enviar()} disabled={vazio || enviando || !!desabilitado} aria-label={rodando ? "Enviar para a fila" : "Enviar"} title={rodando ? "Entra na fila e sai quando o turno acabar" : "Enviar (Enter)"} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-medium text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:h-[34px] md:px-3.5">
+                <button type="button" onClick={() => void enviar()} disabled={vazio || enviando || !!desabilitado || conexao.semConexao} aria-label={rodando ? "Enviar para a fila" : "Enviar"} title={motivoSemConexao(conexao) ?? (rodando ? "Entra na fila e sai quando o turno acabar" : "Enviar (Enter)")} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-[14px] font-medium text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:h-[34px] md:px-3.5">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-[15px] w-[15px]"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></svg>
                   Enviar
                 </button>
@@ -538,11 +587,11 @@ export const Compositor = forwardRef<CompositorHandle, Props>(function Composito
         </div>
         {/* Plano 11: modelo/esforço e permissões saem da caixa e ficam nesta linha abaixo dela; a nota da IA fica à esquerda (só no desktop). */}
         <div className="flex items-center gap-1.5 px-1">
-          {!celular && <p data-testid="aviso-ia" className="min-w-0 flex-1 text-center text-[11px] text-muted-foreground/80">O {session.agent === "codex" ? "Codex" : "Claude"} é uma IA e pode cometer erros.</p>}
+          {!celular && <p data-testid="aviso-ia" className="min-w-0 flex-1 text-center text-[12px] text-muted-foreground">O {session.agent === "codex" ? "Codex" : "Claude"} é uma IA e pode cometer erros.</p>}
           {onTrocarModelo ? (
             <SeletorModelo session={session} ocupado={rodando} onTrocar={onTrocarModelo} celular={celular} />
           ) : (
-            <span data-testid="compositor-modelo" className="inline-flex h-8 min-w-0 items-center truncate px-2.5 text-[12px] text-muted-foreground">{rotuloModeloEsforco(session)}</span>
+            <span data-testid="compositor-modelo" className="inline-flex h-8 min-w-0 items-center truncate px-2.5 text-[13px] text-muted-foreground">{rotuloModeloEsforco(session)}</span>
           )}
           {session.agent === "claude" && <ChipPermissoes modo={session.permission_mode} onTrocar={onTrocarPermissao} celular={celular} />}
         </div>

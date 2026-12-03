@@ -47,32 +47,38 @@ func rx(p string) *regexp.Regexp { return regexp.MustCompile(p) }
 
 const startCmd = "(?:^|[\\s;&|(`{])" // início de um comando dentro de uma linha de shell
 
+// startProg é o startCmd que aceita o programa com caminho (/usr/bin/sudo, ./bin/x): plano 220.
+const startProg = startCmd + `(?:[^\s;&|(` + "`" + `{]*/)?`
+
 // Alto: apaga, eleva privilégio, reescreve histórico, mexe com produção/deploy ou com a máquina.
 var rulesAlto = []rule{
 	{"rm", rx(startCmd + `(?:\S*/)?\\?(?:rm|shred|unlink)(?:\s|$)`), "Apaga arquivos ou pastas (rm). Não há lixeira: não dá para desfazer."},
 	{"find-delete", rx(`\bfind\b[^;&|\n]*\s-delete\b`), "Apaga todos os arquivos que o find encontrar."},
-	{"sudo", rx(startCmd + `(?:sudo|doas)(?:\s|$)`), "Roda com privilégio de administrador (sudo)."},
-	{"su", rx(startCmd + `su(?:\s|$)`), "Troca de usuário (su)."},
+	{"sudo", rx(startProg + `(?:sudo|doas)(?:\s|$)`), "Roda com privilégio de administrador (sudo)."},
+	{"su", rx(startProg + `su(?:\s|$)`), "Troca de usuário (su)."},
 	{"git-push-forcado", rx(`\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s--force\S*|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+\S)`), "Reescreve o histórico remoto (push forçado)."},
+	// M9 (plano 220): apagar no remoto também é alto: --delete/-d, --mirror, --prune e refspec ":ref"
+	{"git-push-apaga", rx(`\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s--(?:delete|mirror|prune)\b|\s-[a-zA-Z]*d[a-zA-Z]*\b|\s:\S)`), "Apaga branch ou tag no remoto (push --delete, :ref, --mirror ou --prune)."},
 	{"git-reset-hard", rx(`\bgit\b[^;&|\n]*\breset\b[^;&|\n]*\s--hard\b`), "Descarta alterações locais e move o branch (reset --hard)."},
 	{"git-clean", rx(`\bgit\b[^;&|\n]*\bclean\b`), "Apaga arquivos não versionados (git clean)."},
 	{"git-descartar", rx(`\bgit\b[^;&|\n]*\b(?:checkout|restore)\b[^;&|\n]*\s(?:--\s+)?\.(?:\s|$)`), "Descarta alterações locais não commitadas."},
 	{"git-branch-D", rx(`\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s-D\b`), "Apaga um branch mesmo sem merge (branch -D)."},
 	{"sql-destrutivo", rx(`(?i)\b(?:drop\s+(?:table|database|schema|index|view)|truncate\s+(?:table\s+)?\w|delete\s+from)\b`), "Comando SQL destrutivo (DROP, TRUNCATE ou DELETE): apaga dados."},
 	{"deploy", rx(`(?i)(?:^|[\s;&|/])(?:deploy|publish)(?:\s|$)`), "Publica ou faz deploy."},
-	{"kubectl", rx(startCmd + `kubectl\s+(?:apply|delete|rollout|scale|replace|patch)\b`), "Altera um cluster Kubernetes."},
-	{"terraform", rx(startCmd + `terraform\s+(?:apply|destroy)\b`), "Altera ou destrói infraestrutura (terraform)."},
-	{"docker-destrutivo", rx(startCmd + `docker\s+(?:push|rm|rmi|system\s+prune|volume\s+(?:rm|prune)|compose\s+down\s+[^;&|\n]*-v)\b`), "Docker: publica imagem ou apaga contêiner, imagem ou volume."},
-	{"gh-merge", rx(startCmd + `gh\s+(?:pr\s+merge|release|repo\s+delete|api\s+[^;&|\n]*-X\s*(?:DELETE|PUT|PATCH|POST))\b`), "Altera o GitHub (merge, release ou chamada que escreve)."},
-	{"remoto", rx(startCmd + `(?:ssh|scp|sftp|rsync)(?:\s|$)`), "Acessa ou copia para outra máquina (ssh, scp, rsync)."},
-	{"launchctl", rx(startCmd + `launchctl\s+(?:bootstrap|bootout|load|unload|remove|kickstart|enable|disable)\b`), "Liga ou desliga serviços do macOS (launchctl)."},
-	{"permissao-recursiva", rx(startCmd + `(?:chmod|chown|chgrp)\s+(?:-\S*R|--recursive)`), "Muda permissões ou dono de uma pasta inteira."},
-	{"disco", rx(startCmd + `(?:dd|mkfs\S*|diskutil\s+(?:erase|partition|reformat)\S*|fdisk)(?:\s|$)`), "Escreve direto em disco ou formata."},
+	{"kubectl", rx(startProg + `kubectl\s+(?:apply|delete|rollout|scale|replace|patch)\b`), "Altera um cluster Kubernetes."},
+	{"terraform", rx(startProg + `terraform\s+(?:apply|destroy)\b`), "Altera ou destrói infraestrutura (terraform)."},
+	{"docker-destrutivo", rx(startProg + `docker\s+(?:push|rm|rmi|system\s+prune|volume\s+(?:rm|prune)|compose\s+down\s+[^;&|\n]*-v)\b`), "Docker: publica imagem ou apaga contêiner, imagem ou volume."},
+	{"gh-merge", rx(startProg + `gh\s+(?:pr\s+merge|release|repo\s+delete|api\s+[^;&|\n]*-X\s*(?:DELETE|PUT|PATCH|POST))\b`), "Altera o GitHub (merge, release ou chamada que escreve)."},
+	{"remoto", rx(startProg + `(?:ssh|scp|sftp|rsync)(?:\s|$)`), "Acessa ou copia para outra máquina (ssh, scp, rsync)."},
+	{"launchctl", rx(startProg + `launchctl\s+(?:bootstrap|bootout|load|unload|remove|kickstart|enable|disable)\b`), "Liga ou desliga serviços do macOS (launchctl)."},
+	{"permissao-recursiva", rx(startProg + `(?:chmod|chown|chgrp)\s+(?:-\S*R|--recursive)`), "Muda permissões ou dono de uma pasta inteira."},
+	{"disco", rx(startProg + `(?:dd|mkfs\S*|diskutil\s+(?:erase|partition|reformat)\S*|fdisk)(?:\s|$)`), "Escreve direto em disco ou formata."},
 	{"dispositivo", rx(`>\s*/dev/(?:sd|disk|rdisk|nvme)`), "Escreve direto em um dispositivo de disco."},
-	{"matar", rx(startCmd + `(?:kill\s+-9|pkill|killall)(?:\s|$)`), "Mata processos à força."},
-	{"baixar-e-rodar", rx(`(?:curl|wget)\b[^;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b`), "Baixa um script da internet e o executa na hora."},
-	{"eval", rx(startCmd + `eval(?:\s|$)`), "Executa texto montado em tempo de execução (eval)."},
-	{"crontab", rx(startCmd + `crontab(?:\s|$)`), "Altera tarefas agendadas (crontab)."},
+	{"matar", rx(startProg + `(?:kill\s+-9|pkill|killall)(?:\s|$)`), "Mata processos à força."},
+	{"baixar-e-rodar", rx(`(?:curl|wget)\b[^;&\n]*\|\s*(?:(?:sudo|doas|env)(?:\s+-\S+)*\s+)?(?:\S*/)?(?:(?:ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|node|php)\b`), "Baixa um script da internet e o executa na hora."},
+	{"baixar-e-rodar", rx(startProg + "(?:(?:ba|z|da|k)?sh|eval|source|\\.)\\s[^\\n]*(?:<\\(|\\$\\(|`)\\s*(?:curl|wget)\\b"), "Baixa um script da internet e o executa na hora."},
+	{"eval", rx(startProg + `eval(?:\s|$)`), "Executa texto montado em tempo de execução (eval)."},
+	{"crontab", rx(startProg + `crontab(?:\s|$)`), "Altera tarefas agendadas (crontab)."},
 }
 
 // Médio: escreve em arquivo, usa a rede, instala ou executa código.
@@ -106,7 +112,7 @@ var gitReadOnly = map[string]bool{
 	"rev-list": true, "name-rev": true, "merge-base": true, "config": true, "branch": true, "tag": true, "stash": true,
 }
 
-var descartaNulo = regexp.MustCompile(`[0-9]*>{1,2}\s*/dev/null|[0-9]*>&[0-9-]`)
+var descartaNulo = regexp.MustCompile(`[0-9]*>{1,2}\s*/dev/(?:null|stdout|stderr|tty)\b|[0-9]*>&[0-9-]`)
 var splitSeg = regexp.MustCompile(`&&|\|\||;|\||\n`)
 var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
@@ -189,33 +195,10 @@ func segmentReadOnly(seg string) bool {
 
 var gitEscreveOuExecuta = regexp.MustCompile(`(?:^|\s)(?:--output(?:[=\s]|$)|-O\S*|--open-files-in-pager)`)
 
-// ClassifyBash devolve o risco e as descrições dos efeitos de um comando de shell.
+// ClassifyBash devolve o risco e as descrições dos efeitos de um comando de shell (sem saber a pasta da sessão:
+// redirecionamento para caminho absoluto fora de /tmp conta como fora dela). Ver risk_shell.go.
 func ClassifyBash(cmd string) (risk string, effects []string) {
-	for _, r := range rulesAlto {
-		if r.re.MatchString(cmd) {
-			effects = append(effects, r.desc)
-			risk = api.RiscoAlto
-		}
-	}
-	if risk == api.RiscoAlto {
-		return risk, effects
-	}
-	semNulo := descartaNulo.ReplaceAllString(cmd, " ") // "> /dev/null" e "2>&1" não escrevem em arquivo
-	for _, r := range rulesMedio {
-		if r.re.MatchString(semNulo) {
-			effects = append(effects, r.desc)
-			risk = api.RiscoMedio
-		}
-	}
-	if risk == api.RiscoMedio {
-		return risk, effects
-	}
-	for _, seg := range splitSeg.Split(cmd, -1) {
-		if !segmentReadOnly(seg) {
-			return api.RiscoMedio, []string{"Comando fora da lista de leitura segura: tratado como escrita."}
-		}
-	}
-	return api.RiscoBaixo, []string{"Só lê: não altera arquivos nem usa a rede."}
+	return classifyShell(cmd, "", 0)
 }
 
 var sensivel = []*regexp.Regexp{
@@ -271,6 +254,23 @@ func keyOf(tool string, input json.RawMessage) string {
 // KeyOf é a chave de "o mesmo pedido" (ferramenta + entrada canônica).
 func KeyOf(tool string, input json.RawMessage) string { return keyOf(tool, input) }
 
+// keyEm é a chave do pedido com o cwd (plano 220): o risco do mesmo comando muda com a pasta (rm em /tmp × no projeto),
+// então aprovar um não pode aprovar o outro. Formato "<keyOf>.<hash do cwd>": o prefixo continua casando com o
+// PostToolUse da ferramenta (que pode chegar com outro cwd depois de um cd), ver chaveCasa.
+func keyEm(tool string, input json.RawMessage, cwd string) string {
+	k := keyOf(tool, input)
+	if cwd == "" {
+		return k
+	}
+	h := sha256.Sum256([]byte(cwd))
+	return k + "." + hex.EncodeToString(h[:8])
+}
+
+// chaveCasa diz se a chave de um item pendente é a deste pedido de ferramenta (com ou sem cwd).
+func chaveCasa(key, match string) bool {
+	return key == match || strings.HasPrefix(key, match+".")
+}
+
 func str(m map[string]any, k string) string {
 	s, _ := m[k].(string)
 	return s
@@ -278,14 +278,14 @@ func str(m map[string]any, k string) string {
 
 func joinEffects(e []string) string { return strings.Join(e, " ") }
 
-// Classify interpreta um pedido de permissão do agente. cwd é só para o texto do preview.
+// Classify interpreta um pedido de permissão do agente. cwd entra no preview, no risco do shell e na chave.
 func Classify(tool string, input json.RawMessage, cwd string) Request {
 	var m map[string]any
 	_ = json.Unmarshal(input, &m)
 	if m == nil {
 		m = map[string]any{}
 	}
-	req := Request{Kind: api.QueueAprovacao, Tool: tool, Key: keyOf(tool, input)}
+	req := Request{Kind: api.QueueAprovacao, Tool: tool, Key: keyEm(tool, input, cwd)}
 	where := ""
 	if cwd != "" {
 		where = " em " + cwd

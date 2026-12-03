@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { formatUsd } from "@/lib/format";
 import { dicaSegundoPlano, esperandoSegundoPlano, filhasParadas, motivoEncerrada, motivoParada, ROTULO_SEGUNDO_PLANO, rotuloFilhasParadas, tempoParado } from "@/lib/sessions";
 import { AgentIcon } from "./AgentIcon";
+import { EstadoVazio } from "./ui";
 import { ContaDaSessao } from "./ContaDaSessao";
 import { rotuloModeloEsforco } from "@/lib/modelos";
 import { detalhesDaSessao } from "@/lib/detalhes";
@@ -116,23 +117,23 @@ export function ExecutorList({ parent, executors, selectedId, onSelect, agora, o
           </div>
         )}
       </div>
-      <div className="scroll min-h-0 flex-1 px-3 pb-3">
+      <div data-testid="lista-executoras" className="scroll-y min-h-0 min-w-0 flex-1 px-3 pb-3">
         {executors.length === 0 ? (
-          <div className="rounded-3xl bg-muted p-4 text-muted-foreground">Nenhuma executora ainda.</div>
+          <EstadoVazio>Nenhuma executora ainda.</EstadoVazio>
         ) : (
           executors.map((e) => {
             const editando = editandoId === e.id;
             const etapa = etapas?.[e.id] ?? "";
             // O contorno é do wrapper (o card e o "Detalhes" são irmãos: um disclosure não cabe dentro de um botão).
             const moldura = cn(
-              "relative mb-2 rounded-3xl border transition-colors",
+              "relative mb-2 rounded-2xl transition-colors",
               e.id === selectedId
-                ? "border-primary bg-muted"
+                ? "bg-superficie-3"
                 : e.status === "precisa_voce"
-                  ? "border-wait/60 bg-card hover:bg-muted/60"
-                  : "border-border bg-card hover:bg-muted/60",
+                  ? "bg-superficie-2 ring-1 ring-wait/60 hover:bg-superficie-3/60"
+                  : "bg-superficie-2 hover:bg-superficie-3/60",
             );
-            const cartao = cn("block w-full rounded-3xl p-3.5 text-left", temMenu && "pr-12 md:pr-10");
+            const cartao = cn("block w-full min-w-0 rounded-3xl p-3.5 text-left", temMenu && "pr-12 md:pr-10");
             const valorCusto =
               e.cost_usd >= 0.005 ? (
                 <span data-testid="custo-executora" aria-label={`Custo: ${formatUsd(e.cost_usd)}`} className="ml-auto flex-none pl-2 text-[11px] tabular-nums text-muted-foreground">
@@ -187,17 +188,8 @@ export function ExecutorList({ parent, executors, selectedId, onSelect, agora, o
                   </span>
                   {custoNoStatus && valorCusto}
                 </div>
-                <div className="mt-1 flex min-w-0 text-[11px]">
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-y-1 text-[11px]">
                   <ContaDaSessao account={e.account} testid="conta-executora" />
-                  {parent && e.status !== "encerrada" && e.account !== parent.account && (
-                    <span
-                      data-testid="selo-conta-diferente"
-                      className="ml-1.5 flex-none whitespace-nowrap rounded-full border border-wait/50 px-1.5 text-wait-text"
-                      title={`Esta executora está numa conta diferente da orquestradora (${parent.account || "conta padrão"}). Se ela parou por limite, a orquestradora pode movê-la de conta.`}
-                    >
-                      conta diferente da mãe
-                    </span>
-                  )}
                 </div>
                 {(esperandoSegundoPlano(e) || textoParada !== "") && (
                   <div className="mt-1 flex items-baseline text-[11px] text-muted-foreground">

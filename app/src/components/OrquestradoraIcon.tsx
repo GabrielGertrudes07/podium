@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 export function OrquestradoraIcon({ className, decorativo = false }: { className?: string; /** Plano 79: ao lado do texto "Orquestradora" o ícone é enfeite (sem nome próprio, para não ler duas vezes). */ decorativo?: boolean }) {
   return (
     <svg
-      className={cn("h-4 w-4 flex-none text-primary", className)}
+      className={cn("h-4 w-4 flex-none text-foreground", className)}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

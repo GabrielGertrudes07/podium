@@ -22,7 +22,7 @@ const b = sess({ title: "Beta pergunta", status: "precisa_voce", updated_at: "20
 const c = sess({ title: "Gama parada", status: "parada", stopped_at: "2026-11-29T09:00:00Z", updated_at: "2026-11-29T09:00:00Z" });
 
 const cartao = (s: { id: string }) => document.querySelector<HTMLElement>(`[data-session-id="${s.id}"]`)!;
-const selecionada = (s: { id: string }) => cartao(s).classList.contains("ring-1");
+const selecionada = (s: { id: string }) => cartao(s).classList.contains("bg-superficie-3");
 const ponto = (s: { id: string }) => cartao(s).querySelector('[data-testid="ponto-nao-lida"]');
 
 async function montar() {

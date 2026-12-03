@@ -20,7 +20,6 @@ function props(p: Partial<ComponentProps<typeof Compositor>> = {}) {
     fila: [],
     onEnviar: vi.fn(async () => true),
     onParar: vi.fn(),
-    onCancelarFila: vi.fn(),
     copiar: vi.fn(async (f: File) => ({ name: f.name, path: `/anexos/${f.name}`, size: f.size })),
     ...p,
   } as ComponentProps<typeof Compositor>;

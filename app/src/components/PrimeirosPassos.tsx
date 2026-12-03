@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SetupAction, SetupItem, SetupReport } from "@contrato/types";
-import type { DaemonConfig } from "@/lib/api";
+import type { AccountSuggestion, AwakeRepouso, SetupAction, SetupItem, SetupReport } from "@contrato/types";
+import { Api, ApiError, type DaemonConfig } from "@/lib/api";
 import type { SetupFase } from "@/hooks/useSetup";
 import type { TelaVista } from "@/hooks/useTelaAcesa";
 import { ehElectron } from "@/lib/ambiente";
@@ -93,7 +93,7 @@ function Acao({ acao }: { acao: SetupAction }) {
   );
 }
 
-function LinhaItem({ item }: { item: SetupItem }) {
+function LinhaItem({ item, cfg, aoCadastrar }: { item: SetupItem; cfg?: DaemonConfig; aoCadastrar?: () => Promise<void> }) {
   return (
     <li data-testid={`item-${item.id}`} className="rounded-2xl border border-border p-3">
       <div className="flex items-center justify-between gap-2">
@@ -103,7 +103,43 @@ function LinhaItem({ item }: { item: SetupItem }) {
       <p className="mt-1 text-muted-foreground">{item.mensagem}</p>
       {item.detalhe && <p className="mt-1 break-words text-[12px] text-muted-foreground">{item.detalhe}</p>}
       {item.estado !== "ok" && item.acao && <Acao acao={item.acao} />}
+      {item.estado !== "ok" && cfg && aoCadastrar && item.sugestoes?.map((s) => <UsarConta key={s.provider + s.path} sug={s} cfg={cfg} aoCadastrar={aoCadastrar} />)}
     </li>
+  );
+}
+
+/** Plano 197: conta já logada neste Mac, cadastrada com um clique (só referência à pasta; nada é copiado). */
+function UsarConta({ sug, cfg, aoCadastrar }: { sug: AccountSuggestion; cfg: DaemonConfig; aoCadastrar: () => Promise<void> }) {
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const padrao = sug.path === "~/.claude" || sug.path === "~/.codex";
+  async function usar() {
+    setEnviando(true);
+    setErro("");
+    try {
+      await new Api(cfg).createAccount({ name: sug.name, provider: sug.provider === "openai" ? "codex" : "claude", ...(padrao ? {} : { dir: sug.path }) });
+      await aoCadastrar();
+    } catch (e) {
+      const err = e as ApiError;
+      setErro(err.status === 0 ? "Não consegui falar com o daemon. Tente de novo." : err.message);
+    } finally {
+      setEnviando(false);
+    }
+  }
+  return (
+    <div data-testid={`detectada-${sug.provider}`} className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+      <span className="text-[12px] text-muted-foreground">
+        {sug.name} · <code>{sug.path}</code>
+      </span>
+      <Button variant="primary" carregando={enviando} onClick={() => void usar()}>
+        Usar esta conta
+      </Button>
+      {erro && (
+        <p role="alert" className="w-full text-err">
+          {erro}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -150,6 +186,7 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
   const [capTxt, setCapTxt] = useState(cap === null ? "" : String(cap).replace(".", ","));
   const [capErro, setCapErro] = useState(false);
   const [testando, setTestando] = useState("");
+  const [repousoErro, setRepousoErro] = useState("");
   useEffect(() => {
     // Veio de um erro de lançamento: leva a vista para a etapa certa.
     if (!p.etapaInicial) return;
@@ -165,8 +202,21 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
 
   const pendentesEssenciais = relatorio ? essenciaisPendentes(relatorio) : [];
   const essencialOk = !!relatorio && relatorio.essencial_ok;
-  const ligado = (op: Opcional) => (op.id === "tela" ? p.tela.fase === "ligada" || p.tela.fase === "ligando" || !!prefs.ligados.tela : !!prefs.ligados[op.id]);
+  // Repouso automático (plano 217): o estado real é o ajuste do daemon (padrão ligado), não a preferência local.
+  const [repouso, setRepouso] = useState<AwakeRepouso | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    void new Api(p.cfg)
+      .getRepouso()
+      .then((r) => vivo && setRepouso(r))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [p.cfg]);
+  const ligado = (op: Opcional) => (op.id === "repouso" ? !!repouso?.ligado : op.id === "tela" ? p.tela.fase === "ligada" || p.tela.fase === "ligando" || !!prefs.ligados.tela : !!prefs.ligados[op.id]);
   const ligadoEfetivo = (op: Opcional) => (op.id === "teto" ? !!prefs.ligados.teto || cap !== null : ligado(op));
+  const [temContaCodex, setTemContaCodex] = useState(false);
   const ctx = { cap };
   const pend = opcionaisPendentes(ligadoEfetivo, relatorio, prefs, ctx);
   // Sem diagnóstico (daemon anterior à rota, token sem acesso a ela, rede): não há o que bloquear, e a tela precisa ter saída.
@@ -190,6 +240,20 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
   function alternar(op: Opcional, on: boolean) {
     mudar((x) => ({ ...x, ligados: { ...x.ligados, [op.id]: on }, confirmados: on ? x.confirmados : { ...x.confirmados, [op.id]: false } }));
     if (op.id === "tela") p.onTela(on);
+    if (op.id === "repouso") {
+      const api = new Api(p.cfg);
+      setRepousoErro("");
+      void api
+        .getConfig()
+        .then((c) => api.patchConfig({ versao: c.versao, valores: { "sistema.repouso_automatico": on } }))
+        .then(() => api.getRepouso())
+        .then(setRepouso)
+        .catch((e) => {
+          // Plano 276: a chave não mudou; diz por quê (em 409 a configuração mudou em outro lugar: relê o estado).
+          setRepousoErro(e instanceof ApiError && e.status === 409 ? "A configuração mudou em outro lugar. Reli o estado: tente de novo." : `Não consegui mudar “Manter o Mac acordado”. ${(e as Error).message || "Não consegui falar com o daemon."}`);
+          void api.getRepouso().then(setRepouso).catch(() => {});
+        });
+    }
     if (op.id === "teto" && !on) {
       p.onCap(""); // desligar o teto = sem teto
       setCapTxt("");
@@ -240,9 +304,9 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
 
       <Cartao id="contas" numero={2} titulo="Uma conta logada" ok={contaOk}>
         <div className="flex max-h-[420px] min-h-[160px] flex-col">
-          <ContasView cfg={p.cfg} />
+          <ContasView cfg={p.cfg} aoMudar={() => void p.reler()} aoCarregar={(cs) => setTemContaCodex(cs.some((a) => a.provider === "openai"))} />
         </div>
-        {relatorio && itens.filter((i) => i.id === "conta").map((i) => <ul key={i.id} className="mt-3"><LinhaItem item={i} /></ul>)}
+        {relatorio && itens.filter((i) => i.id === "conta").map((i) => <ul key={i.id} className="mt-3"><LinhaItem item={i} cfg={p.cfg} aoCadastrar={() => p.reler()} /></ul>)}
       </Cartao>
 
       <Cartao id="opcionais" numero={3} titulo="Opcionais" ok={essencialOk && pend.length === 0}>
@@ -275,6 +339,16 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
                     </button>
                   </div>
                 </div>
+                {!on && op.id === "codex" && temContaCodex && relatorio?.items.some((i) => i.id === "codex" && i.estado === "ok") && (
+                  <div data-testid="codex-desligado" className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                    <p className="text-[12px] text-muted-foreground">
+                      “Desligado” quer dizer que o Podium ainda não oferece o Codex ao abrir sessões. Você já tem o Codex instalado e uma conta Codex: ligue para usar.
+                    </p>
+                    <Button variant="primary" onClick={() => alternar(op, true)}>
+                      Ligar
+                    </Button>
+                  </div>
+                )}
                 {on && (
                   <div className="mt-3 space-y-2 border-t border-border pt-3">
                     <p className="text-[12px] text-muted-foreground">{op.requisito}</p>
@@ -329,6 +403,19 @@ export function PrimeirosPassos(p: PrimeirosPassosProps) {
                         />
                         Já configurei o Tailscale e o pareamento
                       </label>
+                    )}
+                    {op.id === "repouso" && repouso && (
+                      <p data-testid="repouso-estado">{!repouso.ligado ? "Desligado." : repouso.rodando ? `Rodando agora (${repouso.ativas} ${repouso.ativas === 1 ? "agente" : "agentes"} trabalhando).` : "Ligado; parado agora porque ninguém está trabalhando."}</p>
+                    )}
+                    {op.id === "repouso" && repousoErro && (
+                      <p role="alert" data-testid="repouso-erro" className="text-err">
+                        {repousoErro}
+                      </p>
+                    )}
+                    {op.id === "repouso" && repouso?.erro && (
+                      <p role="alert" className="text-err">
+                        {repouso.erro}
+                      </p>
                     )}
                     {op.id === "tela" && p.tela.fase === "erro" && (
                       <p role="alert" className="text-err">

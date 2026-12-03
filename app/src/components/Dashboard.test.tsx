@@ -176,7 +176,10 @@ describe("Dashboard", () => {
   it("período livre: digitar 45 dias aplica; fora de 1–90 volta ao valor anterior; Hoje e Este mês são atalhos", async () => {
     const { props } = setup(async () => summary());
     await screen.findByRole("group", { name: "Hoje" });
+    expect(screen.queryByLabelText("Número de dias")).toBeNull(); // plano 270: o campo fica atrás de "Outro…"
+    await userEvent.click(screen.getByRole("button", { name: "Outro período" }));
     const campo = screen.getByLabelText("Número de dias");
+    expect(campo).toHaveFocus();
     await userEvent.clear(campo);
     await userEvent.type(campo, "45{Enter}");
     expect(props.onDays).toHaveBeenLastCalledWith(45);
@@ -194,15 +197,32 @@ describe("Dashboard", () => {
   it("teto: o texto do cartão acompanha o limite e sem teto diz isso; salvar envia o texto digitado", async () => {
     const { props } = setup(async () => summary(), { cap: 150 });
     expect(await screen.findByText(/82% do teto \(perto do teto\)/)).toBeInTheDocument(); // 123,45 / 150 = 82,3%
+    expect(screen.queryByLabelText("Teto diário (US$)")).toBeNull(); // plano 270: o teto mora no cartão Hoje, fechado
+    await userEvent.click(screen.getByRole("button", { name: "Alterar teto" }));
+    expect(screen.getByLabelText("Teto diário (US$)")).toHaveValue("150");
     await userEvent.clear(screen.getByLabelText("Teto diário (US$)"));
     await userEvent.type(screen.getByLabelText("Teto diário (US$)"), "300,50");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(props.onCap).toHaveBeenCalledWith("300,50");
+    expect(screen.queryByLabelText("Teto diário (US$)")).toBeNull(); // salvar fecha o campo
+  });
+
+  it("teto: Cancelar e Esc fecham sem gravar e devolvem o foco ao link", async () => {
+    const { props } = setup(async () => summary(), { cap: null });
+    await userEvent.click(await screen.findByRole("button", { name: "Definir teto" }));
+    await userEvent.type(screen.getByLabelText("Teto diário (US$)"), "99");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Teto diário (US$)")).toBeNull();
+    expect(screen.getByRole("button", { name: "Definir teto" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Definir teto" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Teto diário (US$)")).toBeNull();
+    expect(props.onCap).not.toHaveBeenCalled();
   });
 
   it("achado da revisão: teto inválido mostra erro e não grava nem desliga o aviso", async () => {
     const { props } = setup(async () => summary(), { cap: 150 });
-    await screen.findByRole("group", { name: "Hoje" });
+    await userEvent.click(await screen.findByRole("button", { name: "Alterar teto" }));
     await userEvent.clear(screen.getByLabelText("Teto diário (US$)"));
     await userEvent.type(screen.getByLabelText("Teto diário (US$)"), "abc");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -227,29 +247,79 @@ describe("Dashboard", () => {
   });
 });
 
-describe("Dashboard · tokens ao longo do tempo (plano 39)", () => {
+describe("Dashboard · números do topo (plano 270)", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+  const tons = () => screen.getAllByTestId("stat-valor").map((v) => v.getAttribute("data-tom"));
+
+  it("defeito nomeado (todos os números verdes): por padrão os 4 números são neutros, nenhum na cor de 'rodando'", async () => {
+    setup(async () => summary()); // teto 600: 123,45 está dentro; contexto regravado 12,50 de 218,95 = 6%
+    await screen.findByRole("group", { name: "Hoje" });
+    expect(tons()).toEqual(["neutro", "neutro", "neutro", "neutro"]);
+    for (const v of screen.getAllByTestId("stat-valor")) expect(v.className).not.toMatch(/text-run|text-done/);
+    expect(screen.getByRole("group", { name: "Contexto regravado" })).toHaveTextContent("6% do gasto do período");
+    expect(screen.queryByText(/Cache frio/)).toBeNull();
+  });
+
+  it("Hoje fica em atenção perto do teto (82%) e em alerta acima dele, sempre com texto", async () => {
+    const { unmount } = setup(async () => summary(), { cap: 150 });
+    const hoje = await screen.findByRole("group", { name: "Hoje" });
+    expect(within(hoje).getByTestId("stat-valor")).toHaveAttribute("data-tom", "atencao");
+    expect(hoje).toHaveTextContent("perto do teto");
+    unmount();
+    setup(async () => summary(), { cap: 100 });
+    const hoje2 = await screen.findByRole("group", { name: "Hoje" });
+    expect(within(hoje2).getByTestId("stat-valor")).toHaveAttribute("data-tom", "alerta");
+    expect(hoje2).toHaveTextContent("teto ultrapassado");
+  });
+
+  it("contexto regravado a partir de 10% do gasto do período fica em atenção", async () => {
+    setup(async () => summary({ totals: { ...summary().totals, cold_cache_usd: 50 } })); // 50 / 218,95 = 23%
+    const card = await screen.findByRole("group", { name: "Contexto regravado" });
+    expect(within(card).getByTestId("stat-valor")).toHaveAttribute("data-tom", "atencao");
+    expect(card).toHaveTextContent("23% do gasto do período");
+  });
+});
+
+describe("Dashboard · ao longo do tempo (planos 39 e 270)", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
-  it("mostra o gráfico de linha por tipo e troca para modelo sem pedir outro resumo", async () => {
+  it("com 2+ dias mostra o gasto por dia em US$; trocar para Tokens mostra as linhas e troca o modo sem pedir outro resumo", async () => {
     const { api } = setup(async () => summary());
-    const card = await screen.findByRole("region", { name: /Tokens ao longo do tempo · 3 dias/ });
-    expect(within(card).getAllByTestId("tokens-linha")).toHaveLength(4);
-    await userEvent.setup().click(within(card).getByRole("radio", { name: "Por modelo" }));
-    expect(within(card).getAllByTestId("tokens-linha")).toHaveLength(2); // Opus e Sonnet
+    const card = await screen.findByRole("region", { name: "Gasto por dia · 3 dias" });
+    expect(within(card).getAllByTestId("day-bar")).toHaveLength(3);
+    expect(within(card).getByRole("radio", { name: "US$" })).toBeChecked();
+    const u = userEvent.setup();
+    await u.click(within(card).getByRole("radio", { name: "Tokens" }));
+    const tokens = screen.getByRole("region", { name: "Tokens por dia · 3 dias" });
+    expect(within(tokens).queryAllByTestId("day-bar")).toHaveLength(0);
+    expect(within(tokens).getAllByTestId("tokens-quadro")).toHaveLength(4);
+    expect(localStorage.getItem("podium.dash_unidade")).toBe("tokens");
+    await u.click(within(tokens).getByRole("radio", { name: "Por modelo" }));
+    expect(within(tokens).getAllByTestId("tokens-linha")).toHaveLength(2); // Opus e Sonnet
     expect(api.getCostSummary).toHaveBeenCalledTimes(1);
   });
 
-  it("em \"Hoje\" (1 dia) o título e o eixo passam a ser por hora", async () => {
+  it("defeito nomeado (barra gigante e \"1 dias\"): em Hoje não há barra; o cartão vira uso por hora e nenhum texto diz \"1 dias\"", async () => {
     setup(
-      async () => summary({ tokens_series: { granularity: "hour", points: [{ t: "2026-11-28T10", by_type: { input: 1, cache_read: 2, cache_write: 3, output: 4 }, by_account: {}, by_model: {} }] } }),
+      async () =>
+        summary({
+          by_day: [{ date: "2026-11-28", cost_usd: 123.45 }],
+          tokens_series: { granularity: "hour", points: [{ t: "2026-11-28T10", by_type: { input: 1, cache_read: 2, cache_write: 3, output: 4 }, by_account: {}, by_model: {} }] },
+        }),
       { days: 1 },
     );
-    const card = await screen.findByRole("region", { name: "Tokens ao longo do tempo · hoje" });
-    expect(within(card).getByText("Por hora (hoje, horário de São Paulo)")).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Uso de hoje, hora a hora" });
+    expect(within(card).getByText(/^Por hora \(hoje, horário de São Paulo\)/)).toBeInTheDocument();
+    expect(within(card).queryByRole("radio", { name: "US$" })).toBeNull();
+    expect(screen.queryAllByTestId("day-bar")).toHaveLength(0);
+    expect(screen.queryAllByTestId("day-stack")).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/\b1 dias\b/);
   });
 
-  it("sem uso no período, o card mostra o estado vazio", async () => {
+  it("sem uso no período, o cartão em tokens mostra o estado vazio", async () => {
+    localStorage.setItem("podium.dash_unidade", "tokens");
     setup(async () => summary({ tokens_series: { granularity: "day", points: [{ t: "2026-11-28", by_type: { input: 0, cache_read: 0, cache_write: 0, output: 0 }, by_account: {}, by_model: {} }] } }));
     expect(await screen.findByTestId("tokens-vazio")).toBeInTheDocument();
   });

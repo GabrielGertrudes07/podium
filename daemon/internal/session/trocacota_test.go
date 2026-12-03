@@ -161,3 +161,53 @@ func TestCotaContaNaoElegivelNuncaEEscolhidaSozinha(t *testing.T) {
 		t.Fatal("foi para conta que o filtro negou")
 	}
 }
+
+// Plano 256: em 03/12 a cota da conta x1 acabou e nenhuma sessão trocou de conta com três contas Anthropic livres. A causa: o
+// gancho recebia s.Agent ("claude"), e accounts.Livre compara com o provedor da conta ("anthropic"): nenhuma conta casava nunca. O
+// fake abaixo filtra pelo provedor como o accounts.Livre real; o contaLivre acima ignora o argumento e por isso não pegava o defeito.
+func TestCotaPedeContaLivreDoProvedorDaSessaoENaoDoAgente(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var pedidos []string
+	porProvedor := func(_ context.Context, provider, _ string) (string, string, bool) {
+		mu.Lock()
+		pedidos = append(pedidos, provider)
+		mu.Unlock()
+		if provider != api.ProviderAnthropic {
+			return "", "", false
+		}
+		return "secundaria", "Conta secundaria", true
+	}
+	a := &autoFake{dec: automacao.Executar}
+	m, dir := mgrCota(t, a, porProvedor)
+	mae := parada(t, m, dir)
+	if _, err := m.SetOrchestrator(context.Background(), mae, true); err != nil {
+		t.Fatal(err)
+	}
+	f := novaFilha(t, m, dir, mae)
+	if f.Agent != api.AgentClaude {
+		t.Fatalf("agente da filha = %q, o teste supõe %q", f.Agent, api.AgentClaude)
+	}
+	limiteDaConta(t, m, f.ID)
+	waitFor(t, "o pedido de conta livre", func() bool { mu.Lock(); defer mu.Unlock(); return len(pedidos) > 0 })
+	mu.Lock()
+	got := pedidos[0]
+	mu.Unlock()
+	if got != api.ProviderAnthropic {
+		t.Fatalf("ContaLivre recebeu provedor %q, quer %q (sessão do agente %s)", got, api.ProviderAnthropic, f.Agent)
+	}
+	esperaNaConta(t, m, "secundaria", f.ID)
+}
+
+func TestProvedorDoAgente(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ agente, quer string }{
+		{api.AgentClaude, api.ProviderAnthropic},
+		{api.AgentCodex, api.ProviderOpenAI},
+		{"", api.ProviderAnthropic},
+	} {
+		if got := provedorDoAgente(c.agente); got != c.quer {
+			t.Errorf("provedorDoAgente(%q) = %q, quer %q", c.agente, got, c.quer)
+		}
+	}
+}

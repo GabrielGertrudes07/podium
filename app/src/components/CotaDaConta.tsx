@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Account } from "@contrato/types";
-import { clampPct, motivoDaCota, resetEmSP, semJanelaAtiva, semLeituraDeCota } from "@/lib/accounts";
+import { clampPct, motivoDaCota, resetEmSP, resetHoraSP, semJanelaAtiva, semLeituraDeCota } from "@/lib/accounts";
 import { cn } from "@/lib/cn";
 
 function Barra({ rotulo, pct, reset, semJanela }: { rotulo: string; pct: number; reset: string; semJanela: boolean }) {
@@ -42,12 +42,15 @@ function CotaResumo({ a, agora, rotulo }: { a: Account; agora: Date; rotulo?: Re
   const r5 = resetEmSP(a.window_5h.resets_at);
   const r7 = resetEmSP(a.window_7d.resets_at);
   const detalhe = `Janela de 5 h: ${p5}% usado${r5 ? `, renova ${r5}` : ""}. Janela de 7 dias: ${p7}% usado${r7 ? `, renova ${r7}` : ""}.`;
-  const quase = !semDado && maior >= QUASE_NO_LIMITE;
+  const esgotada = !semDado && maior >= 100;
+  const quase = !semDado && !esgotada && maior >= QUASE_NO_LIMITE;
+  const rEsgota = [a.window_5h, a.window_7d].filter((w) => clampPct(w.used_pct) >= 100).map((w) => resetHoraSP(w.resets_at)).filter(Boolean).sort().pop() ?? "";
   const textoMotivo = semDado ? (motivo ? motivo.texto : "Sem dado de cota para esta conta.") : motivo?.texto;
   return (
     <>
       <span className="flex w-full items-center gap-2">
         {rotulo}
+        {esgotada && <span data-testid="cota-esgotada" className="flex-none rounded-full bg-err/15 px-1.5 py-0.5 text-[11px] font-medium text-err">{rEsgota ? `esgotada, renova ${rEsgota}` : "esgotada"}</span>}
         {quase && <span data-testid="cota-quase-limite" className="flex-none rounded-full bg-err/15 px-1.5 py-0.5 text-[11px] font-medium text-err">quase no limite</span>}
         <span className="flex-1" />
         {semDado ? (
@@ -73,10 +76,9 @@ function CotaResumo({ a, agora, rotulo }: { a: Account; agora: Date; rotulo?: Re
         <span
           data-testid="cota-motivo"
           title={textoMotivo}
-          className={cn("block w-full truncate pl-6 text-[11px]", semDado ? "text-muted-foreground" : motivo?.pedeLogin ? "text-wait-text" : "text-wait")}
+          className={cn("block w-full truncate pl-6 text-[11px]", semDado ? "text-muted-foreground" : motivo?.pedeLogin ? "text-err" : "text-aviso-texto")}
         >
           {textoMotivo}
-          <span className="sr-only">{textoMotivo}</span>
         </span>
       )}
     </>
@@ -95,7 +97,7 @@ export function CotaDaConta({ a, agora, resumo, rotulo }: { a: Account; agora: D
         <Barra rotulo="5 h" pct={a.window_5h.used_pct} reset={resetEmSP(a.window_5h.resets_at)} semJanela={semJanelaAtiva(a, a.window_5h)} />
         <Barra rotulo="7 d" pct={a.window_7d.used_pct} reset={resetEmSP(a.window_7d.resets_at)} semJanela={semJanelaAtiva(a, a.window_7d)} />
       </div>
-      {motivo && <p className={cn("text-[11px]", motivo.pedeLogin ? "text-wait-text" : "text-wait")}>{motivo.texto}</p>}
+      {motivo && <p className={cn("text-[11px]", motivo.pedeLogin ? "text-err" : "text-aviso-texto")}>{motivo.texto}</p>}
     </>
   );
 }

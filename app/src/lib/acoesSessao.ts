@@ -43,6 +43,7 @@ export const EDITORES = [
   { id: "windsurf", rotulo: "Windsurf" },
   { id: "zed", rotulo: "Zed" },
   { id: "subl", rotulo: "Sublime Text" },
+  { id: "antigravity", rotulo: "Antigravity" },
 ] as const;
 export type EditorId = (typeof EDITORES)[number]["id"];
 export const EDITOR_PADRAO: EditorId = "code";

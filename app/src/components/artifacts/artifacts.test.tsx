@@ -6,7 +6,9 @@ import type { ChatArtifactEvent } from "@contrato/types";
 import { ESTADO_VAZIO, type EstadoChat } from "@/lib/chat/estado";
 import { ArtifactsProvider, SessaoDoChatProvider, useArtifacts } from "./ArtifactsProvider";
 import { BlocoArtifact } from "./BlocoArtifact";
-import { PainelArtifact } from "./PainelArtifact";
+import { SANDBOX_ARTIFACT } from "@/lib/artifacts/srcdoc";
+import { PainelArtifact, nomeNoMeio } from "./PainelArtifact";
+import { AjusteAbrirPreviaSozinha } from "../configuracoes/dispositivo";
 import { useAlimentarArtifacts } from "./useAlimentarArtifacts";
 import type { ConexaoChat } from "@/hooks/useChat";
 
@@ -87,19 +89,81 @@ describe("BlocoArtifact", () => {
     expect(await screen.findByTestId("artifact-estatica")).toBeTruthy();
   });
 
-  it("artifact grande vira chip e o clique abre o painel", async () => {
+  it("artifact grande vira cartão com miniatura (fora da tela: sem iframe) e o clique abre o painel", async () => {
     render(
       <Cena>
         <Registra e={ev({ size_class: "panel", bytes: 90_000 })} vivo={false} />
         <PainelArtifact cfg={CFG} sessionId={SID} />
       </Cena>,
     );
-    const chip = await screen.findByTestId("artifact-chip");
+    const cartao = await screen.findByTestId("artifact-cartao-miniatura");
+    expect(screen.queryByTestId("artifact-chip")).toBeNull();
     expect(screen.queryByTestId("artifact-iframe")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
     expect(screen.queryByTestId("painel-artifact")).toBeNull();
-    fireEvent.click(chip);
+    fireEvent.click(cartao);
     expect(await screen.findByTestId("painel-artifact")).toBeTruthy();
     expect(await screen.findByTestId("artifact-iframe")).toBeTruthy();
+  });
+
+  describe("miniatura no cartão (plano 282)", () => {
+    type Obs = { cb: (es: { isIntersecting: boolean }[]) => void; el?: Element; desligado: boolean };
+    let obs: Obs[] = [];
+    const visivel = (v: boolean) => act(() => obs.filter((o) => !o.desligado).forEach((o) => o.cb([{ isIntersecting: v }])));
+    beforeEach(() => {
+      obs = [];
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          o: Obs;
+          constructor(cb: Obs["cb"]) {
+            this.o = { cb, desligado: false };
+            obs.push(this.o);
+          }
+          observe(el: Element) { this.o.el = el; }
+          disconnect() { this.o.desligado = true; }
+        },
+      );
+    });
+    const grande = (o: Partial<ChatArtifactEvent> = {}) => ev({ size_class: "panel", bytes: 90_000, ...o });
+
+    it("visível: renderiza iframe com a mesma sandbox do painel, sem interação; sai da tela: desmonta", async () => {
+      render(<Cena><Registra e={grande()} vivo={false} /></Cena>);
+      await screen.findByTestId("artifact-cartao-miniatura");
+      expect(screen.queryByTestId("artifact-iframe")).toBeNull();
+      await visivel(true);
+      const f = (await screen.findByTestId("artifact-iframe")) as HTMLIFrameElement;
+      expect(f.getAttribute("sandbox")).toBe(SANDBOX_ARTIFACT);
+      expect(f.className).toContain("pointer-events-none");
+      expect(f.tabIndex).toBe(-1);
+      expect(f.getAttribute("srcdoc")).toContain("Content-Security-Policy");
+      await visivel(false);
+      expect(screen.queryByTestId("artifact-iframe")).toBeNull();
+    });
+
+    it("artifact pequeno não ganha miniatura (segue o cartão inline)", async () => {
+      render(<Cena><Registra e={ev()} /></Cena>);
+      await screen.findByTestId("artifact-cartao");
+      expect(screen.queryByTestId("artifact-miniatura")).toBeNull();
+    });
+
+    it("versão nova (evento com outra versão) pede e mostra aquela versão", async () => {
+      const { rerender } = render(<Cena><BlocoArtifact ev={grande()} primeiraVez /></Cena>);
+      await visivel(true);
+      await screen.findByTestId("artifact-iframe");
+      expect((fetch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toContain("&v=1");
+      rerender(<Cena><BlocoArtifact ev={grande({ version: 2 })} primeiraVez /></Cena>);
+      await waitFor(() => expect((fetch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toContain("&v=2"));
+      expect(screen.getByTestId("artifact-cartao-miniatura").textContent).toContain("v2");
+    });
+
+    it("erro ao carregar: cai no cartão simples (chip), sem quebrar", async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response("x", { status: 500 }));
+      render(<Cena><BlocoArtifact ev={grande()} primeiraVez /></Cena>);
+      await visivel(true);
+      expect(await screen.findByTestId("artifact-chip")).toBeTruthy();
+      expect(screen.queryByTestId("artifact-cartao-miniatura")).toBeNull();
+    });
   });
 
   it("versão nova de um artifact já mostrado vira linha de atualização, sem segundo iframe", async () => {
@@ -113,7 +177,7 @@ describe("BlocoArtifact", () => {
   it("sem conexão de sessão (teste isolado do chat) mostra só a linha, sem botão", () => {
     render(<BlocoArtifact ev={ev({ size_class: "panel" })} primeiraVez />);
     const chip = screen.getByTestId("artifact-chip");
-    expect(chip.tagName).toBe("P");
+    expect(chip.tagName).toBe("DIV");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -214,7 +278,7 @@ describe("PainelArtifact", () => {
     fireEvent.change(sel, { target: { value: "1" } });
     await waitFor(() => expect(String(f.mock.calls.at(-1)?.[0])).toContain("v=1"));
 
-    fireEvent.click(screen.getByText("Código"));
+    fireEvent.click(screen.getByRole("button", { name: "Código" }));
     expect(await screen.findByTestId("artifact-codigo")).toBeTruthy();
 
     // o navegador só aparece no app instalado
@@ -252,10 +316,144 @@ describe("PainelArtifact", () => {
     fireEvent.change(lista, { target: { value: "art_bbbbbbbbbbbb" } });
     await waitFor(() => expect((screen.getByTestId("artifact-lista") as HTMLSelectElement).value).toBe("art_bbbbbbbbbbbb"));
     f.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /Copiar, baixar/ }));
     fireEvent.click(screen.getByTestId("artifact-baixar"));
     await waitFor(() => expect(nomes).toEqual(["dois.html"]));
     expect(String(f.mock.calls[0]?.[0])).toContain("art_bbbbbbbbbbbb");
     expect(await criados[0].text()).toContain("<p>oi</p>");
     clique.mockRestore();
+  });
+});
+
+describe("plano 171: painel de prévia enxuto", () => {
+  function Cabo({ eventos }: { eventos: ChatArtifactEvent[] }) {
+    const arts = useArtifacts();
+    const feito = useRef(false);
+    if (!feito.current) {
+      feito.current = true;
+      queueMicrotask(() => {
+        for (const e of eventos) arts.registrar(SID, e, false);
+        arts.abrir(SID, eventos[0].id);
+      });
+    }
+    return <PainelArtifact cfg={CFG} sessionId={SID} />;
+  }
+
+  it("cabeçalho de uma linha: nome + alternador + Copiar▾ + expandir + fechar, sem botões de texto Baixar/Copiar caminho/Fechar", async () => {
+    render(<ArtifactsProvider><Cabo eventos={[ev({ size_class: "panel", title: "plano-presidente-do-brasil-completo.md", type: "md" })]} /></ArtifactsProvider>);
+    await screen.findByTestId("painel-artifact");
+    const nome = screen.getByTestId("artifact-nome");
+    expect(nome.textContent).toContain("…");
+    expect(nome.textContent?.endsWith("completo.md")).toBe(true);
+    expect(nome.getAttribute("title")).toContain("plano-presidente-do-brasil-completo.md");
+    expect(screen.getByRole("button", { name: "Prévia" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Código" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Copiar, baixar/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Expandir painel" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fechar painel" })).toBeTruthy();
+    for (const t of ["Baixar", "Copiar caminho", "Fechar", "Expandir", "Versão"]) expect(screen.queryByText(t)).toBeNull();
+    expect(screen.queryByTestId("artifact-versao")).toBeNull(); // só 1 versão
+    expect(screen.queryByRole("checkbox")).toBeNull(); // a chave de abrir sozinho saiu do painel
+    await act(async () => {});
+  });
+
+  it("Copiar▾ oferece copiar conteúdo, baixar e copiar caminho com as ações de antes", async () => {
+    const escrito: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void escrito.push(t) } });
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation(async () => resposta("md", "# oi mundo"));
+    render(<ArtifactsProvider><Cabo eventos={[ev({ size_class: "panel", type: "md", title: "a.md", path: "/p/a.md" })]} /></ArtifactsProvider>);
+    await screen.findByTestId("painel-artifact");
+    fireEvent.click(screen.getByRole("button", { name: /Copiar, baixar/ }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copiar conteúdo", "Baixar", "Copiar caminho"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copiar caminho" }));
+    await waitFor(() => expect(escrito).toEqual(["/p/a.md"]));
+    fireEvent.click(screen.getByRole("button", { name: /Copiar, baixar/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copiar conteúdo" }));
+    await waitFor(() => expect(escrito).toEqual(["/p/a.md", "# oi mundo"]));
+  });
+
+  it("seletor de versão compacto só com mais de 1 versão", async () => {
+    render(<ArtifactsProvider><Cabo eventos={[ev({ size_class: "panel", version: 1 }), ev({ size_class: "panel", version: 2 })]} /></ArtifactsProvider>);
+    const sel = (await screen.findByTestId("artifact-versao")) as HTMLSelectElement;
+    expect(sel.getAttribute("aria-label")).toBe("Versão");
+    await act(async () => {});
+  });
+
+  it("painel estreito: copiar/baixar/caminho/expandir vão para o menu ⋯", async () => {
+    class RO {
+      constructor(private cb: (e: { contentRect: { width: number } }[]) => void) {}
+      observe() {
+        this.cb([{ contentRect: { width: 300 } }]);
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", RO);
+    render(<ArtifactsProvider><Cabo eventos={[ev({ size_class: "panel" })]} /></ArtifactsProvider>);
+    await screen.findByTestId("painel-artifact");
+    await waitFor(() => expect(screen.getByTestId("painel-artifact").getAttribute("data-estreito")).toBe("true"));
+    expect(screen.queryByRole("button", { name: /Copiar, baixar/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Expandir painel" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copiar conteúdo", "Baixar", "Copiar caminho", "Expandir painel"]);
+    expect(screen.getByRole("button", { name: "Fechar painel" })).toBeTruthy();
+  });
+
+  it("nomeNoMeio mantém começo e fim", () => {
+    expect(nomeNoMeio("curto.md")).toBe("curto.md");
+    const n = nomeNoMeio("plano-presidente-do-brasil-completo.md", 20);
+    expect(n.length).toBe(20);
+    expect(n.endsWith("pleto.md")).toBe(true);
+  });
+
+  it("Configurações traz a chave de abrir sozinho, lê o valor já salvo e grava na mesma chave", async () => {
+    localStorage.setItem("podium.artifacts.abrirSozinho", "0");
+    render(<ArtifactsProvider><AjusteAbrirPreviaSozinha /></ArtifactsProvider>);
+    const sw = screen.getByRole("switch", { name: /Abrir a prévia sozinha/ });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    expect(localStorage.getItem("podium.artifacts.abrirSozinho")).toBe("1");
+    expect(screen.getByRole("switch", { name: /Abrir a prévia sozinha/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("cartão do arquivo no chat: título amigável, 'Documento · MD · v1', sem link separado; clique e teclado abrem o painel", async () => {
+    render(
+      <Cena>
+        <Registra e={ev({ type: "md", title: "plano-presidente-brasil.md", path: "/p/plano.md" })} />
+        <PainelArtifact cfg={CFG} sessionId={SID} />
+      </Cena>,
+    );
+    const cartao = await screen.findByTestId("artifact-cartao");
+    expect(cartao.textContent).toContain("Plano presidente brasil");
+    expect(cartao.textContent).toContain("Documento · MD · v1");
+    expect(screen.queryByText("Abrir no painel")).toBeNull();
+    fireEvent.click(cartao);
+    expect(await screen.findByTestId("painel-artifact")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar painel" }));
+    await waitFor(() => expect(screen.queryByTestId("painel-artifact")).toBeNull());
+    const alvo = screen.getByRole("button", { name: /Plano presidente brasil/ });
+    expect(alvo.tagName).toBe("BUTTON"); // Enter/Espaço ativam o botão nativo
+    fireEvent.click(alvo);
+    expect(await screen.findByTestId("painel-artifact")).toBeTruthy();
+  });
+  it("clique em link dentro do cartão, ou com texto selecionado, não abre o painel (plano 176)", async () => {
+    render(
+      <Cena>
+        <Registra e={ev({ type: "md", title: "plano.md", path: "/p/plano.md" })} />
+        <PainelArtifact cfg={CFG} sessionId={SID} />
+      </Cena>,
+    );
+    const cartao = await screen.findByTestId("artifact-cartao");
+    const a = document.createElement("a");
+    a.href = "#x";
+    a.textContent = "link";
+    cartao.appendChild(a);
+    fireEvent.click(a);
+    expect(screen.queryByTestId("painel-artifact")).toBeNull();
+    const sel = vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false } as Selection);
+    fireEvent.click(cartao);
+    expect(screen.queryByTestId("painel-artifact")).toBeNull();
+    sel.mockRestore();
+    fireEvent.click(cartao);
+    expect(await screen.findByTestId("painel-artifact")).toBeTruthy();
   });
 });

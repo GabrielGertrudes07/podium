@@ -26,13 +26,13 @@ var rmRe = rx(startCmd + `rm(?:\s|$)`)
 // ClassifyBashEm é o ClassifyBash que também enxerga o diretório da sessão: com ele, um rm cujos alvos estão
 // todos em raiz segura cai para médio. Sem cwd, ou em qualquer dúvida, o resultado é o do ClassifyBash.
 func ClassifyBashEm(cmd, cwd string) (risk string, effects []string) {
-	risk, effects = ClassifyBash(cmd)
+	risk, effects = classifyShell(cmd, cwd, 0)
 	if risk != api.RiscoAlto || !rmRe.MatchString(cmd) {
 		return risk, effects
 	}
 	// Só rebaixa se o ÚNICO motivo do alto for o rm: sem o rm, o comando não pode ser alto.
 	semRm := rmRe.ReplaceAllString(cmd, " true ")
-	if r, _ := ClassifyBash(semRm); r == api.RiscoAlto {
+	if r, _ := classifyShell(semRm, cwd, 0); r == api.RiscoAlto {
 		return risk, effects
 	}
 	if comandoSuspeito(cmd) || !rmTodosSeguros(cmd, cwd) {

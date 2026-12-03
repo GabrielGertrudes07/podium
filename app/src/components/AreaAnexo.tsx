@@ -159,7 +159,7 @@ export function AreaAnexo({ cfg, termRef, className, children, ...rest }: Props)
       {arrastando && (
         <div
           data-testid="solte-para-anexar"
-          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[28px] border-2 border-dashed border-primary bg-card/85 text-[14px] font-medium text-primary"
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[28px] border-2 border-dashed border-primary bg-card/85 text-[14px] font-medium text-foreground"
         >
           Solte para anexar
         </div>
@@ -193,7 +193,7 @@ function NotaAnexo({ nota, fechar }: { nota: Nota; fechar: () => void }) {
       title={nota.itens.map((i) => i.caminho).join("\n") || undefined}
       className={cn(
         "absolute bottom-2 right-2 z-30 flex max-w-[min(60%,320px)] items-center gap-2 rounded-full border py-1 pl-1.5 pr-1 text-[12px] shadow-sm",
-        nota.tipo === "erro" ? "border-wait/50 bg-wait/10 text-wait-text" : "border-border bg-card text-foreground",
+        nota.tipo === "erro" ? "border-aviso-borda bg-aviso text-aviso-texto" : "border-border bg-card text-foreground",
       )}
     >
       {nota.tipo === "ok" && it && <MiniaturaAnexo item={it} />}

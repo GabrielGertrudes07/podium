@@ -162,7 +162,7 @@ export function DispositivosDialog({ api, onClose, agora = Date.now }: { api: Di
                     <Button onClick={() => void copiar()}>{copiado ? "Copiado" : "Copiar link"}</Button>
                   </div>
                   {linkSoLocal(par.pair_url) && (
-                    <p role="alert" className="rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+                    <p role="alert" className="rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
                       Este link usa o endereço do próprio Mac e não abre no celular. Configure PODIUM_PUBLIC_URL com o endereço do Tailscale (docs/REMOTO.md).
                     </p>
                   )}

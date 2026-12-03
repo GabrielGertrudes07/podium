@@ -35,7 +35,7 @@ interface Execucao {
 async function subir(nome: string, extraEnv: Record<string, string>): Promise<Execucao> {
   const dados = join(tmp, nome);
   const addr = `127.0.0.1:${await freePort()}`;
-  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, ...extraEnv }, stdio: "ignore" });
+  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, ...extraEnv }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;

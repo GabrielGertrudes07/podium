@@ -35,7 +35,7 @@ interface Execucao {
 async function subir(): Promise<Execucao> {
   const dados = join(tmp, "dados");
   const addr = `127.0.0.1:${await freePort()}`; // nunca a 7420 do dono
-  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
+  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;
@@ -44,10 +44,15 @@ async function subir(): Promise<Execucao> {
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  const app = await electron.launch({
+  const app = await electron
+    .launch({
     args: [appDir, `--user-data-dir=${join(tmp, "userdata")}`],
     env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE: "1" },
-  });
+  })
+    .catch((e) => {
+      daemon.kill("SIGTERM"); // falha na subida não deixa o fake órfão (pelo PID)
+      throw e;
+    });
   return { daemon, app, page: await semTour(await app.firstWindow()) };
 }
 
@@ -79,7 +84,11 @@ test("conversa de chat: ferramentas recolhidas, permissão na conversa, Parar e 
     await expect(page.getByTestId("compositor")).toBeVisible();
 
     // o roteiro completo do fake: texto, 3 Read + 1 Grep agrupados e a ferramenta Edit com diff
-    await expect(page.getByTestId("linha-leu").first()).toContainText("Leu 4 arquivos", { timeout: 20_000 });
+    // o grupo só fica aberto enquanto algo roda; com a conversa aberta depois do roteiro (máquina carregada) ele já está recolhido: expande
+    await expect(async () => {
+      if (!(await page.getByTestId("linha-leu").first().isVisible())) await page.getByTestId("resumo-ferramentas").first().click({ timeout: 2_000 });
+      await expect(page.getByTestId("linha-leu").first()).toContainText("Leu 4 arquivos", { timeout: 1_000 });
+    }).toPass({ timeout: 25_000 });
     const edit = page.locator('[data-testid="linha-ferramenta"][data-tool="Edit"]');
     await expect(edit).toBeVisible();
     await expect(page.getByTestId("diff")).toHaveCount(0); // recolhida
@@ -127,7 +136,7 @@ test("fila do chat: com turno rodando a mensagem espera no daemon, sobrevive ao 
     await expect(page.getByRole("button", { name: "Parar" })).toBeVisible({ timeout: 15_000 });
 
     const caixa = page.getByRole("textbox", { name: "Mensagem para a sessão" });
-    const fila = page.getByTestId("fila-chat");
+    const fila = page.getByTestId("fila-bolhas");
     await caixa.fill("primeira da fila");
     await caixa.press("Enter");
     // o compositor ignora um Enter com envio em andamento: só digita a segunda depois de a primeira entrar na fila (sob load o Enter perdia a corrida)
@@ -140,7 +149,7 @@ test("fila do chat: com turno rodando a mensagem espera no daemon, sobrevive ao 
     await page.reload();
     await expect(page.getByTestId("shell")).toBeVisible({ timeout: 20_000 });
     await page.locator(`[data-session-id="${ID_CHAT}"]`).click();
-    const filaDepois = page.getByTestId("fila-chat");
+    const filaDepois = page.getByTestId("fila-bolhas");
     await expect(filaDepois).toContainText("primeira da fila", { timeout: 20_000 });
     await expect(filaDepois).toContainText("segunda da fila");
 
@@ -148,9 +157,9 @@ test("fila do chat: com turno rodando a mensagem espera no daemon, sobrevive ao 
     await filaDepois.getByRole("button", { name: /Cancelar a mensagem na fila: segunda/ }).click();
     await expect(filaDepois).not.toContainText("segunda da fila");
 
-    // Parar e enviar a fila: o turno para e a que ficou vira a próxima mensagem do dono
-    await page.getByRole("button", { name: /Parar e enviar/ }).click();
-    await expect(page.getByTestId("fila-chat")).toHaveCount(0, { timeout: 15_000 });
+    // Enviar agora (antigo "Parar e enviar a fila"): o turno para e a que ficou vira a próxima mensagem do dono
+    await page.getByRole("button", { name: /Enviar agora/ }).click();
+    await expect(page.getByTestId("fila-bolhas")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText("primeira da fila")).toBeVisible();
     await expect(page.getByText(/Recebi sua mensagem/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("segunda da fila")).toHaveCount(0); // a cancelada nunca saiu

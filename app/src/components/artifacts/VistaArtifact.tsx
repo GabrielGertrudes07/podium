@@ -34,13 +34,15 @@ interface Props {
   versao?: number;
   /** Muda quando há versão nova (refaz a busca de quem acompanha a última). */
   chave?: number;
-  modo: "inline" | "painel";
+  modo: "inline" | "painel" | "miniatura";
   visao?: "previa" | "codigo";
+  /** Só na miniatura: o conteúdo não pôde ser carregado; quem chamou cai no cartão simples. */
+  aoErro?: () => void;
 }
 
 type Carga = { estado: "carregando" } | { estado: "erro"; msg: string } | { estado: "ok"; c: ConteudoArtifact };
 
-export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao = "previa" }: Props) {
+export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao = "previa", aoErro }: Props) {
   const api = useMemo(() => new Api(cfg), [cfg]);
   const [carga, setCarga] = useState<Carga>({ estado: "carregando" });
   const [tentativa, setTentativa] = useState(0);
@@ -57,6 +59,12 @@ export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao 
     };
   }, [api, sessionId, art, versao, chave, tentativa]);
 
+  const erroCarga = carga.estado === "erro";
+  useEffect(() => {
+    if (modo === "miniatura" && erroCarga) aoErro?.();
+  }, [modo, erroCarga, aoErro]);
+
+  if (modo === "miniatura") return <Miniatura carga={carga} art={art} sessionId={sessionId} versao={versao} chave={chave} />;
   const dentro = modo === "painel";
   const nativo = ehElectron();
   if (carga.estado === "carregando") return <p role="status" data-testid="artifact-carregando" className="p-4 text-[13px] text-muted-foreground">Abrindo a prévia…</p>;
@@ -71,7 +79,7 @@ export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao 
   return (
     <div className={cn("flex min-h-0 flex-col", dentro && "flex-1")}>
       {c.omitidos > 0 && (
-        <p data-testid="artifact-omitidos" className="px-3 py-1.5 text-[12px] text-wait-text">
+        <p data-testid="artifact-omitidos" className="px-3 py-1.5 text-[12px] text-aviso-texto">
           {c.omitidos === 1 ? "1 arquivo da pasta não pôde ser embutido" : `${c.omitidos} arquivos da pasta não puderam ser embutidos`} (grande demais, fora da pasta da sessão ou tipo não permitido); a página pode aparecer incompleta.
         </p>
       )}
@@ -84,8 +92,10 @@ export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao 
           <img data-testid="artifact-imagem" alt={art.title} src={c.dataUrl} className={cn("max-w-full object-contain", dentro ? "max-h-full" : "max-h-[300px]")} />
         </div>
       ) : c.tipo === "md" ? (
-        <div data-testid="artifact-md" className={cn("min-h-0 overflow-auto px-4 py-3 text-[14px] leading-[1.6]", dentro ? "flex-1" : "max-h-[360px]")}>
-          <Markdown texto={c.texto} semImagem />
+        <div data-testid="artifact-md" className={cn("min-h-0 overflow-auto text-[14px] leading-[1.7]", dentro ? "flex-1 px-6 py-6 md:px-10" : "max-h-[360px] px-4 py-3")}>
+          <div className={dentro ? "mx-auto max-w-[68ch]" : undefined}>
+            <Markdown texto={c.texto} semImagem />
+          </div>
         </div>
       ) : (
         <>
@@ -105,5 +115,35 @@ export function VistaArtifact({ cfg, sessionId, art, versao, chave, modo, visao 
         </>
       )}
     </div>
+  );
+}
+
+/** Altura do recorte da miniatura no cartão (plano 282). */
+export const ALTURA_MINIATURA = 220;
+
+/** Miniatura do cartão: mesmo documento, sandbox e CSP do painel, reduzida e sem interação; o clique é do cartão. */
+function Miniatura({ carga, art, sessionId, versao, chave }: { carga: Carga; art: ArtifactRef; sessionId: string; versao?: number; chave?: number }) {
+  if (carga.estado !== "ok") return <div data-testid="artifact-miniatura-vazia" className="h-full w-full" />;
+  const c = carga.c;
+  if (c.tipo === "image") return <img data-testid="artifact-imagem" alt="" aria-hidden="true" src={c.dataUrl} className="h-full w-full object-cover object-top" />;
+  if (c.tipo === "md")
+    return (
+      <div data-testid="artifact-md" className="h-full overflow-hidden px-4 py-3 text-[13px] leading-[1.6]">
+        <Markdown texto={c.texto} semImagem />
+      </div>
+    );
+  const src = c.tipo === "html" && ehElectron() ? { src: urlDaPrevia(sessionId, art, versao, (chave ?? 0) * 100) } : { srcDoc: montarSrcdoc(c.tipo === "html" ? "html" : "svg", c.texto) };
+  // Renderiza em 2x a largura e reduz a 50%: a página aparece inteira na largura, recortada só na altura.
+  return (
+    <iframe
+      data-testid="artifact-iframe"
+      title={`Prévia de ${art.title}`}
+      tabIndex={-1}
+      sandbox={SANDBOX_ARTIFACT}
+      referrerPolicy="no-referrer"
+      {...src}
+      style={{ width: "200%", height: `${ALTURA_MINIATURA * 2}px`, transform: "scale(0.5)", transformOrigin: "top left" }}
+      className="pointer-events-none block border-0 bg-white"
+    />
   );
 }

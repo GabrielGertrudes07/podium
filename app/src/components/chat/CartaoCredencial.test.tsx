@@ -161,14 +161,14 @@ function ChatComCadeado() {
   return (
     <>
       {aberto && <PainelCredencial cfg={cfg} onFechar={() => setAberto(false)} onSalvo={(l) => { setAberto(false); ref.current?.inserirTexto(l); }} />}
-      <Compositor ref={ref} session={{ id: "s1", agent: "claude", model: "claude-opus-5-5", effort: "high", folder: "/p" }} rodando={false} parando={false} fila={[]} onEnviar={vi.fn(async () => true)} onParar={vi.fn()} onCancelarFila={vi.fn()} copiar={vi.fn()} onCredencial={() => setAberto((v) => !v)} />
+      <Compositor ref={ref} session={{ id: "s1", agent: "claude", model: "claude-opus-5-5", effort: "high", folder: "/p" }} rodando={false} parando={false} fila={[]} onEnviar={vi.fn(async () => true)} onParar={vi.fn()} copiar={vi.fn()} onCredencial={() => setAberto((v) => !v)} />
     </>
   );
 }
 
 describe("cadeado do compositor (credencial sem pedido do agente)", () => {
   it("sem onCredencial o cadeado não aparece", () => {
-    render(<Compositor session={{ id: "s1", agent: "claude", model: "m", effort: "high", folder: "/p" }} rodando={false} parando={false} fila={[]} onEnviar={vi.fn()} onParar={vi.fn()} onCancelarFila={vi.fn()} copiar={vi.fn()} />);
+    render(<Compositor session={{ id: "s1", agent: "claude", model: "m", effort: "high", folder: "/p" }} rodando={false} parando={false} fila={[]} onEnviar={vi.fn()} onParar={vi.fn()} copiar={vi.fn()} />);
     expect(screen.queryByTestId("botao-credencial")).toBeNull();
   });
 

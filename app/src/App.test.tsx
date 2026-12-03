@@ -65,11 +65,11 @@ describe("App", () => {
       return ok(url);
     });
     render(<App />);
-    expect(await screen.findByText(/O daemon não responde/)).toBeInTheDocument();
+    expect(await screen.findByText(/O Podium parou de responder/)).toBeInTheDocument();
     up = true;
     await waitFor(() => expect(screen.getByText("Revisão pós-Core")).toBeInTheDocument(), { timeout: 6000 });
     expect(f.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByText(/O daemon não responde/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/O Podium parou de responder/)).not.toBeInTheDocument();
   }, 10_000);
 
   it("token recusado (401) pede o token em vez de ficar tentando", async () => {
@@ -96,45 +96,91 @@ describe("App", () => {
     expect(await screen.findByTestId("terminal-mock")).toHaveTextContent(orq.id);
   });
 
-  it("plano 70 (E): a barra superior não tem a aba Fila (o sino segue como entrada dos pedidos)", async () => {
+  it("plano 285: a barra não tem as abas Fila, Esforços nem Para você; o pedido pendente marca Sessões", async () => {
     mockDaemon((url) => (url.includes("/v1/queue") ? json({ items: [pedido({ session_id: orq.id, command: "ls" })] }) : ok(url)));
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "Telas" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Sessões", "Para você (1)1", "Dashboard", "Esforços", "Funcionários", "Histórico", "Contas"]); // Esforços: plano 59B; Para você (plano 93): o pedido da fila entra na contagem
-    expect(within(nav).queryByRole("button", { name: /Fila/ })).not.toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Fila: 1 pedido espera você" })).toBeInTheDocument();
+    await within(nav).findByTestId("indicador-sessoes");
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Sessões (1 sessão espera você)1", "Dashboard", "Agentes", "Histórico", "Contas"]);
+    expect(within(nav).queryByRole("button", { name: /Fila|Esforços|Para você/ })).not.toBeInTheDocument();
   });
 
-  it("plano 93: a aba Para você junta o pedido da fila e o aviso de reinício pendente, com [Reiniciar agora] liberado sem sessão ativa", async () => {
-    const status = { version: "x", restart_pending: true, restart_blocked: false, idle_minutes: 10 };
-    mockDaemon((url) => (url.includes("/v1/status") ? json(status) : url.includes("/v1/queue") ? json({ items: [pedido({ session_id: orq.id, command: "ls -la" })] }) : ok(url)));
-    render(<App />);
-    const nav = await screen.findByRole("navigation", { name: "Telas" });
-    await within(nav).findByText("(2)", { exact: false }); // 1 pedido + o reinício
-    await userEvent.setup().click(within(nav).getByText("Para você"));
-    const tela = await screen.findByRole("main", { name: "Para você" });
-    expect(await within(tela).findByTestId("paravoce-reinicio")).toHaveTextContent("Reinício pendente");
-    expect(within(tela).getByText("ls -la")).toBeInTheDocument();
+  it("plano 285: reinício pendente vira faixa no topo, com [Reiniciar agora]; a contagem do ícone soma pedido + reinício", async () => {
+    const enviarContagem = vi.fn().mockResolvedValue(undefined);
+    (window as unknown as { podium?: unknown }).podium = { getConfig: async () => ({ addr: "http://127.0.0.1:7420", token: "tok" }), setConfig: async () => {}, enviarContagem };
+    try {
+      const status = { version: "x", restart_pending: true, restart_blocked: false, idle_minutes: 10 };
+      mockDaemon((url) => (url.includes("/v1/status") ? json(status) : url.includes("/v1/queue") ? json({ items: [pedido({ session_id: orq.id, command: "ls -la" })] }) : ok(url)));
+      render(<App />);
+      const faixa = await screen.findByTestId("faixa-reinicio-pendente");
+      expect(faixa).toHaveTextContent("Reinício pendente");
+      expect(within(faixa).getByRole("button", { name: "Reiniciar agora" })).toBeInTheDocument();
+      await waitFor(() => expect(enviarContagem).toHaveBeenLastCalledWith(2)); // 1 pedido + o reinício
+    } finally {
+      delete (window as unknown as { podium?: unknown }).podium;
+    }
   });
 
-  it("sino: contador da fila vem do GET e acompanha queue.added e queue.decided", async () => {
+  it("plano 175: sessão em terminal mostra os pedidos pendentes numa faixa e acompanha queue.added e queue.decided", async () => {
     const a = pedido({ session_id: orq.id, command: "ls" });
     const b = pedido({ session_id: orq.id, command: "pwd" });
     mockDaemon((url) => (url.includes("/v1/queue") ? json({ items: [a, b] }) : ok(url)));
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Fila: 2 pedidos esperam você" })).toBeInTheDocument();
-    expect(screen.getByTestId("sino-contador")).toHaveTextContent("2");
+    const faixa = await screen.findByTestId("faixa-pedidos");
+    expect(within(faixa).getAllByTestId("pedido-pendente")).toHaveLength(2);
     const ev = FakeWS.instances.find((w) => w.url.endsWith("/v1/events"))!;
     const c = pedido({ session_id: orq.id, command: "date" });
     act(() => {
       ev.open();
       ev.recv(JSON.stringify({ type: "queue.added", at: "2026-11-28T12:00:00Z", data: c }));
     });
-    expect(await screen.findByRole("button", { name: "Fila: 3 pedidos esperam você" })).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByTestId("faixa-pedidos")).getAllByTestId("pedido-pendente")).toHaveLength(3));
     act(() => ev.recv(JSON.stringify({ type: "queue.decided", at: "2026-11-28T12:01:00Z", data: { ...a, status: "aprovado", reason: "dono" } })));
-    expect(await screen.findByRole("button", { name: "Fila: 2 pedidos esperam você" })).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Fila: 2 pedidos esperam você" }));
-    expect(await screen.findByLabelText("Fila Precisa de você")).toHaveTextContent("pwd");
+    await waitFor(() => expect(within(screen.getByTestId("faixa-pedidos")).getAllByTestId("pedido-pendente")).toHaveLength(2));
+    expect(screen.getByTestId("faixa-pedidos")).not.toHaveTextContent("echo");
+  });
+
+  it("plano 285 (lote 20): sem a aba Para você, pedido de automação (sem sessão) e de sessão encerrada ainda se decidem pela faixa do topo de Sessões", async () => {
+    const encerrada = sess({ title: "Filha que saiu", status: "encerrada" });
+    const automacao = pedido({ session_id: "", kind: "automacao", command: "Reiniciar o daemon quando houver versão nova" });
+    const virar = pedido({ session_id: encerrada.id, kind: "virar_orquestradora", command: "virar orquestradora" });
+    const f = mockDaemon((url) => {
+      if (url.includes("/v1/queue/") && url.endsWith("/decide")) return json({ ...automacao, status: "aprovado" });
+      if (url.includes("/v1/queue")) return json({ items: [automacao, virar] });
+      if (url.includes("/v1/sessions")) return json({ items: [orq, encerrada] });
+      return ok(url);
+    });
+    render(<App />);
+    const topo = await screen.findByTestId("pedidos-sem-sessao");
+    expect(topo).toHaveTextContent("2 pedidos de sessões que já saíram");
+    expect(topo).toHaveTextContent("Reiniciar o daemon quando houver versão nova");
+    const cartaoAutomacao = within(topo).getAllByTestId("pedido-pendente").find((c) => c.textContent?.includes("Reiniciar o daemon"))!;
+    await userEvent.click(within(cartaoAutomacao).getByRole("button", { name: "Aprovar" }));
+    await waitFor(() => {
+      const chamada = f.mock.calls.find((c) => String(c[0]).endsWith(`/v1/queue/${automacao.id}/decide`));
+      expect(chamada).toBeTruthy();
+      expect((chamada as unknown as [string, RequestInit])[1].method).toBe("POST");
+    });
+    await waitFor(() => expect(within(screen.getByTestId("pedidos-sem-sessao")).queryByText(/Reiniciar o daemon/)).not.toBeInTheDocument());
+    expect(within(screen.getByTestId("pedidos-sem-sessao")).getByRole("button", { name: "Virar orquestradora" })).toBeInTheDocument(); // o outro continua à espera
+  });
+
+  it("plano 285 (lote 20): com uma executora expandida (lista vira a tira da orquestradora), o pedido sem sessão continua à vista e decidível no topo", async () => {
+    const filha = sess({ title: "Executora A", parent_id: orq.id, status: "ativa" });
+    const automacao = pedido({ session_id: "", kind: "automacao", command: "Reiniciar o daemon quando houver versão nova" });
+    const f = mockDaemon((url) => {
+      if (url.includes("/v1/queue/") && url.endsWith("/decide")) return json({ ...automacao, status: "aprovado" });
+      if (url.includes("/v1/queue")) return json({ items: [automacao] });
+      if (url.includes("/v1/sessions")) return json({ items: [orq, filha] });
+      return ok(url);
+    });
+    render(<App />);
+    const col = await screen.findByRole("complementary", { name: "Executoras" });
+    await userEvent.click(within(col).getByRole("button", { name: /^Executora A/ }));
+    await screen.findByTestId("rail-orquestradora"); // a lista virou a tira da orquestradora (expandida)
+    const topo = await screen.findByTestId("pedidos-sem-sessao");
+    await userEvent.click(within(topo).getByRole("button", { name: "Aprovar" }));
+    await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).endsWith(`/v1/queue/${automacao.id}/decide`))).toBe(true));
   });
 
   it("notificação do sistema: aprovação pendente avisa uma vez, com texto fixo e sem o comando", async () => {
@@ -390,7 +436,7 @@ describe("App", () => {
       const col = screen.getByRole("complementary", { name: "Executoras" });
       expect(col.className).toMatch(/\bmax-h-\[40vh\]/); // empilhada no estreito, com teto de altura
       expect(col.className).toMatch(/\bmd:w-\[var\(--col-dir/); // lado a lado só de md para cima
-      expect(col.querySelector(".scroll")).not.toBeNull(); // a rolagem é da coluna, não da página
+      expect(col.querySelector(".scroll-y")).not.toBeNull(); // rolagem vertical da coluna, não da página (plano 173: sem horizontal)
       expect(col).toHaveTextContent("40 rodando");
     });
   });
@@ -403,10 +449,10 @@ describe("App", () => {
       await screen.findByTestId("terminal-mock");
     };
 
-    it("sem nada salvo usa o padrão (280 / 280 px, plano 86)", async () => {
+    it("sem nada salvo usa o padrão (320 / 300 px, plano 267)", async () => {
       await montar();
-      expect(colunas().style.getPropertyValue("--col-esq")).toBe("280px");
-      expect(colunas().style.getPropertyValue("--col-dir")).toBe("280px");
+      expect(colunas().style.getPropertyValue("--col-esq")).toBe("320px");
+      expect(colunas().style.getPropertyValue("--col-dir")).toBe("300px");
     });
 
     it("restaura a largura salva e ignora lixo no localStorage", async () => {
@@ -419,7 +465,7 @@ describe("App", () => {
     it("valor inválido salvo: padrão, sem erro", async () => {
       localStorage.setItem("podium.layout.v1", "{quebrado");
       await montar();
-      expect(colunas().style.getPropertyValue("--col-esq")).toBe("280px");
+      expect(colunas().style.getPropertyValue("--col-esq")).toBe("320px");
     });
 
     it("setas na alça mudam a largura e gravam; duplo clique volta ao padrão", async () => {
@@ -427,18 +473,18 @@ describe("App", () => {
       const alca = screen.getByRole("separator", { name: "Largura da coluna Sessões" });
       fireEvent.keyDown(alca, { key: "ArrowRight" });
       fireEvent.keyDown(alca, { key: "ArrowRight" });
-      expect(colunas().style.getPropertyValue("--col-esq")).toBe("312px");
-      expect(alca).toHaveAttribute("aria-valuenow", "312");
-      expect(JSON.parse(localStorage.getItem("podium.layout.v1")!)).toEqual({ esq: 312, dir: 280 });
+      expect(colunas().style.getPropertyValue("--col-esq")).toBe("352px");
+      expect(alca).toHaveAttribute("aria-valuenow", "352");
+      expect(JSON.parse(localStorage.getItem("podium.layout.v1")!)).toEqual({ esq: 352, dir: 300 });
       fireEvent.doubleClick(alca);
-      expect(colunas().style.getPropertyValue("--col-esq")).toBe("280px");
-      expect(JSON.parse(localStorage.getItem("podium.layout.v1")!).esq).toBe(280);
+      expect(colunas().style.getPropertyValue("--col-esq")).toBe("320px");
+      expect(JSON.parse(localStorage.getItem("podium.layout.v1")!).esq).toBe(320);
     });
 
     it("a alça da direita: seta esquerda alarga a coluna Executoras", async () => {
       await montar();
       fireEvent.keyDown(screen.getByRole("separator", { name: "Largura da coluna Executoras" }), { key: "ArrowLeft" });
-      expect(colunas().style.getPropertyValue("--col-dir")).toBe("296px");
+      expect(colunas().style.getPropertyValue("--col-dir")).toBe("316px");
     });
   });
 

@@ -56,6 +56,12 @@ export function resetEmSP(iso: string | null | undefined): string {
   }).format(new Date(iso));
 }
 
+/** Só a hora (HH:MM) do reset, em São Paulo. Vazio se não há dado. */
+export function resetHoraSP(iso: string | null | undefined): string {
+  if (iso == null || semData(iso)) return "";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+}
+
 /** Motivo de a conta não servir ao agente escolhido; "" se serve. */
 export function motivoIncompativel(a: Account, agent: Agent): string {
   if (a.provider === PROVEDOR_DO_AGENTE[agent]) return "";

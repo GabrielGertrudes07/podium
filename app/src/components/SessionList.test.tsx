@@ -124,23 +124,23 @@ describe("SessionList", () => {
     const o = sess({ title: "Orquestradora longa", orchestrator: true, status: "ativa", children_active: 12, cost_total_usd: 0 });
     render(<SessionList map={indexSessions([o])} selectedId={null} onSelect={() => {}} />);
     const status = screen.getByText("ativa · 12 rodando");
-    expect(status.className).not.toMatch(/\btruncate\b|line-clamp|text-ellipsis/);
-    expect(status.className).not.toMatch(/whitespace-nowrap/); // plano 86 (G): quebra em mais linhas em vez de ficar numa só
-    expect(status.className).toMatch(/break-words/);
-    expect(status.parentElement!.parentElement!.className).toMatch(/\bflex-wrap\b/);
+    // plano 172: o cartão é uma linha só; o rótulo longo fica no texto do leitor de tela (o ponto é o que aparece)
+    expect(status.className).toMatch(/sr-only/);
   });
 
-  it("plano 86 (G): o estado fica na MESMA linha do modelo · esforço, o modelo antes do estado", () => {
-    const s1 = sess({ title: "Podium", status: "ativa", model: "claude-opus-5-5", effort: "medium" });
-    render(<SessionList map={indexSessions([s1])} selectedId={null} onSelect={() => {}} />);
-    const linha = screen.getByTestId("linha-modelo-estado");
-    const modelo = within(linha).getByTestId("modelo-cartao");
-    const estado = within(linha).getByText("ativa");
-    expect(modelo).toHaveTextContent("Opus 5.5 · Médio");
-    expect(modelo.compareDocumentPosition(estado) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // modelo vem antes do estado
-    expect(modelo.parentElement).toBe(linha);
-    expect(estado.closest("[data-testid=linha-modelo-estado]")).toBe(linha); // mesma linha: nenhum outro bloco entre eles
-    expect(linha.className).toMatch(/\bflex-wrap\b/); // se não couber, o estado inteiro desce, sem cortar
+  it("plano 262: modelo · esforço e custo aparecem em TODAS as linhas, selecionada ou não (visíveis, sem sr-only)", () => {
+    const s1 = sess({ title: "Podium", status: "ativa", model: "claude-opus-5-5", effort: "medium", cost_usd: 22.28 });
+    const s2 = sess({ title: "Outra", status: "ativa", model: "claude-sonnet-5-5", effort: "high", cost_usd: 1.5 });
+    const { rerender } = render(<SessionList map={indexSessions([s1, s2])} selectedId={null} onSelect={() => {}} />);
+    for (const [id, modelo, custo] of [[s1.id, "Opus 5.5 · Médio", "US$ 22,28"], [s2.id, "Sonnet 5.5 · Alto", "US$ 1,50"]]) {
+      const cartao = document.querySelector(`[data-session-id="${id}"]`) as HTMLElement;
+      expect(within(cartao).getByTestId("linha-modelo-estado").className).not.toMatch(/sr-only/);
+      expect(within(cartao).getByTestId("modelo-cartao")).toHaveTextContent(modelo);
+      expect(within(cartao).getByTestId("custo-cartao")).toHaveTextContent(custo);
+    }
+    rerender(<SessionList map={indexSessions([s1, s2])} selectedId={s1.id} onSelect={() => {}} />);
+    expect(screen.getAllByTestId("modelo-cartao")).toHaveLength(2);
+    expect(screen.getAllByTestId("custo-cartao")).toHaveLength(2);
   });
 
   it("plano 86: o avatar da conta (perfil local) aparece no cartão com a cor e as iniciais do perfil, sem texto de conta", () => {

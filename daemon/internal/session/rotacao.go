@@ -108,6 +108,9 @@ func (m *Manager) Rotacionar(ctx context.Context, id string) (api.RotateResult, 
 	if es, err := m.st.EffortSessionOf(ctx, id); err == nil {
 		if e, err := m.st.GetEffort(ctx, es.EffortID); err == nil && paiID != nil {
 			creq.Papel, creq.Ciclo, creq.PlanN = es.Papel, e.Slug, es.PlanN
+			// esforço de planos em arquivo (sem proposta aprovada): a sucessora cumpre o plano em arquivo; sem isto o ciclo
+			// recusava "não tem proposta aprovada" e a rotação nunca acontecia (bug de 02/12/2026)
+			creq.PlanoArquivo = es.Papel == api.PapelExecutar && e.Version == 0
 			if es.Papel == api.PapelExecutar {
 				if mt := reCaminhoPlano.FindStringSubmatch(old.FirstPrompt); mt != nil {
 					creq.Prompt = ciclo.PromptDoPlano(mt[1], rot.ResumePrompt)
@@ -238,6 +241,10 @@ func (m *Manager) rotacaoAoParar(ctx context.Context, id string) {
 		if m.temRascunho(id) {
 			return
 		}
+		if m.tentarCompact(ctx, x, rot, flags) {
+			return // plano 133: sem ESTADO utilizável o /compact é a exceção; falhou ou não reduziu: segue para o resumo do histórico e a rotação
+		}
+		m.registrarRotacaoPadrao(ctx, id, flags)
 		if err := m.gerarEstadoDoHistorico(ctx, x, rot); err != nil {
 			log.Printf("podiumd: ESTADO gerado do histórico da sessão %s: %v", id, err)
 			return
@@ -249,6 +256,11 @@ func (m *Manager) rotacaoAoParar(ctx context.Context, id string) {
 	if m.temRascunho(id) {
 		return // o dono tem texto no campo: espera ele enviar (a mensagem vai para a nova) ou apagar
 	}
+	fl, _ := m.st.Flags(ctx, id)
+	if m.tentarCompact(ctx, x, rot, fl) {
+		return // plano 133: depuração longa (ESTADO já gravado): /compact em vez de trocar
+	}
+	m.registrarRotacaoPadrao(ctx, id, fl)
 	m.rotacionarSozinha(ctx, x, rot)
 }
 

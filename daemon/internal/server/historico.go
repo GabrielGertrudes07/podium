@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/orchestrator"
 )
 
 func (s *Server) mountHistorico(mux *http.ServeMux) {
@@ -52,7 +53,17 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := s.m.Search(r.Context(), r.URL.Query().Get("q"), limit)
+	var out api.SearchList
+	var err error
+	switch scope := r.URL.Query().Get("scope"); scope {
+	case "", "sessoes":
+		out, err = s.m.Search(r.Context(), r.URL.Query().Get("q"), limit)
+	case "conteudo":
+		out, err = s.m.SearchConteudo(r.Context(), r.URL.Query().Get("q"), limit, orchestrator.ScopeFrom(r.Context()))
+	default:
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "scope deve ser sessoes (padrão) ou conteudo")
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

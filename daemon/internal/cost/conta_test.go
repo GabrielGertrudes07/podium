@@ -384,6 +384,7 @@ func TestArquivoRelidoGravaAOrigemDaMensagemJaExistente(t *testing.T) {
 	if _, err := c.col.Store.DB.Exec(`UPDATE cost_message SET src=NULL; UPDATE cost_file SET offset=0, head=NULL, account=NULL`); err != nil {
 		t.Fatal(err)
 	}
+	c.col.seen = nil // a migration roda antes de o coletor existir: cache de stat vazio
 	c.passada(t)
 	if n := one(t, c.col.Store, `SELECT COUNT(*) FROM cost_message WHERE src IS NULL AND origin='transcript'`); n != 0 {
 		t.Errorf("%v mensagens ficaram sem origem depois da releitura", n)

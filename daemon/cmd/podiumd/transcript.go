@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"sync"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/funcionario"
@@ -28,11 +30,40 @@ func claudeTranscript(configDir string, x store.Session) string {
 		}
 		dir = filepath.Join(h, ".claude")
 	}
-	m, err := filepath.Glob(filepath.Join(dir, "projects", "*", x.AgentSessionID+".jsonl"))
+	chave := dir + "\x00" + x.AgentSessionID
+	if v, ok := transcriptCache.Load(chave); ok {
+		if _, err := os.Stat(v.(string)); err == nil {
+			return v.(string)
+		}
+		transcriptCache.Delete(chave) // arquivo sumiu ou pasta renomeada: resolve de novo
+	}
+	nome := x.AgentSessionID + ".jsonl"
+	if x.Folder != "" {
+		direto := filepath.Join(dir, "projects", pastaDoProjeto(x.Folder), nome)
+		if _, err := os.Stat(direto); err == nil {
+			transcriptCache.Store(chave, direto)
+			return direto
+		}
+	}
+	m, err := filepath.Glob(filepath.Join(dir, "projects", "*", nome))
 	if err != nil || len(m) == 0 {
 		return ""
 	}
+	transcriptCache.Store(chave, m[0])
 	return m[0]
+}
+
+// transcriptCache guarda o caminho achado por (config, conversa); validado por Stat a cada uso.
+var transcriptCache sync.Map
+
+// pastaDoProjeto é o nome da pasta de projeto do Claude: todo caractere fora de [A-Za-z0-9] vira "-".
+func pastaDoProjeto(cwd string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '-'
+	}, cwd)
 }
 
 // opcoesFuncionario monta as Options do Service dos funcionários que dependem do Claude em disco. O main parte delas (plano 72c: o Transcript

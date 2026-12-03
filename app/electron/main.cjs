@@ -1,6 +1,6 @@
 // Processo principal fino: abre a janela, serve o bundle em app://podium (origem permitida no CORS do
 // daemon) e guarda a config (endereço e token). Todo o código de tela está em src/ e não depende de Electron.
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, net, nativeTheme, shell, systemPreferences } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, net, nativeTheme, shell, Tray } = require("electron");
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -9,9 +9,9 @@ const { pathToFileURL } = require("node:url");
 const { resolveAsset } = require("./serve.cjs");
 const { ESQUEMA: ESQUEMA_PREVIA, cabecalhosDaPrevia, lerUrlDaPrevia, urlDoDaemon } = require("./previa.cjs");
 const { EXTENSOES_FOTO, lerFoto } = require("./foto.cjs");
-const voz = require("./voz.cjs");
 const { modoTeste, opcoesDaJanela } = require("./modo-teste.cjs");
-const { abrirNoEditor, expandeHome, navegacaoDeSubframeNegada, prepararArtifact, urlAjusteValida, urlDePRValida, urlLoginValida } = require("./acoes.cjs");
+const { contagemValida, modeloDoMenu, textoContagem, tituloDaBandeja, abrirAoIniciarLigado, definirAbrirAoIniciar, loginItemSuportado } = require("./bandeja.cjs");
+const { abrirNoEditor, detectarEditores, expandeHome, navegacaoDeSubframeNegada, origemDaPreviaApp, prepararArtifact, urlAjusteValida, urlDePRValida, urlLoginValida } = require("./acoes.cjs");
 
 const DEFAULT_ADDR = "http://127.0.0.1:7420";
 const DIST = path.join(__dirname, "..", "dist");
@@ -107,6 +107,53 @@ function fromTrustedFrame(e) {
   return !!e.senderFrame && isTrusted(e.senderFrame.url);
 }
 
+const previasApp = new Set(); // plano 180
+
+// Plano 241: presença fora da janela. A contagem vem da tela (a mesma `contagemIcone` do App: pedidos + sessões esperando + reinício pendente).
+let bandeja = null;
+let saindo = false;
+let contagem = 0;
+app.on("before-quit", () => {
+  saindo = true;
+});
+
+function janelaPrincipal() {
+  return BrowserWindow.getAllWindows()[0] ?? null;
+}
+
+function mostrarJanela(irParaSessoes) {
+  let w = janelaPrincipal();
+  if (!w) w = createWindow();
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+  if (irParaSessoes) {
+    const enviar = () => w.webContents.send("podium:ir-para-sessoes");
+    if (w.webContents.isLoading()) w.webContents.once("did-finish-load", enviar);
+    else enviar();
+  }
+}
+
+function atualizarBandeja() {
+  if (!bandeja) return;
+  bandeja.setToolTip(`Podium: ${textoContagem(contagem)}`);
+  if (process.platform === "darwin") bandeja.setTitle(tituloDaBandeja(contagem));
+  bandeja.setContextMenu(
+    Menu.buildFromTemplate(
+      modeloDoMenu(contagem, { abrir: () => mostrarJanela(false), sessoes: () => mostrarJanela(true), sair: () => app.quit() }),
+    ),
+  );
+}
+
+function criarBandeja() {
+  if (bandeja || modoTeste(process.env)) return; // e2e: nada de ícone novo na barra de quem está trabalhando
+  const icone = nativeImage.createFromPath(path.join(__dirname, "..", "build", "trayTemplate.png"));
+  icone.setTemplateImage(true);
+  bandeja = new Tray(icone);
+  bandeja.on("click", () => mostrarJanela(false));
+  atualizarBandeja();
+}
+
 function createWindow() {
   // Plano 56: em modo teste (e2e) a janela nasce oculta; nada chama show()/focus() em lugar nenhum deste arquivo.
   const win = new BrowserWindow(opcoesDaJanela({
@@ -115,7 +162,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 600,
     title: "Podium",
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0c0c0e" : "#eeeef2",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#121214" : "#eeeef2",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -131,7 +178,14 @@ function createWindow() {
   // Plano 67d: o iframe do artifact (conteúdo de agente, sandbox sem same-origin) não navega para lugar nenhum: link, formulário e
   // `location =` são cancelados. `window.open` já é negado acima. O frame principal segue só com a trava isTrusted.
   win.webContents.on("will-frame-navigate", (e) => {
-    if (navegacaoDeSubframeNegada(e.isMainFrame, e.url)) e.preventDefault();
+    if (navegacaoDeSubframeNegada(e.isMainFrame, e.url, previasApp)) e.preventDefault();
+  });
+  // Plano 241: fechar a janela não encerra o app (o Tray fica); no macOS o app só sai por "Sair" (before-quit).
+  win.on("close", (e) => {
+    if (!saindo && !modoTeste(process.env) && bandeja) {
+      e.preventDefault();
+      win.hide();
+    }
   });
   win.loadURL(DEV_URL || "app://podium/index.html");
   return win;
@@ -166,6 +220,16 @@ app.whenReady().then(() => {
     if (r.headers.get("X-Artifact-Type") !== "html") return texto(415, "Só prévias HTML abrem aqui.");
     return new Response(await r.text(), { status: 200, headers: cabecalhosDaPrevia() });
   });
+  // Plano 180: origens 127.0.0.1:porta de prévias de app registradas pelo painel (no máximo 8; a mais antiga sai).
+  ipcMain.handle("podium:previa-app", (e, url) => {
+    if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
+    const o = origemDaPreviaApp(url);
+    if (!o) return { ok: false, erro: "Endereço não permitido." };
+    previasApp.delete(o);
+    previasApp.add(o);
+    if (previasApp.size > 8) previasApp.delete(previasApp.values().next().value);
+    return { ok: true };
+  });
   // Plano 77: reabre o app para carregar o bundle novo. `app.exit(0)` (e não `quit`) para não esperar o fechamento da janela.
   ipcMain.handle("podium:relaunch", (e) => {
     if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
@@ -182,6 +246,23 @@ app.whenReady().then(() => {
     } catch {
       return null;
     }
+  });
+  // Plano 241: contagem "precisa de você" e "Abrir ao iniciar o Mac". Tudo validado aqui; só quem fala é a tela confiável.
+  ipcMain.handle("podium:contagem", (e, n) => {
+    if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
+    const c = contagemValida(n);
+    if (c !== contagem) {
+      contagem = c;
+      atualizarBandeja();
+    }
+    return { ok: true };
+  });
+  ipcMain.handle("podium:abrir-ao-iniciar", (e, ligar) => {
+    if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
+    if (modoTeste(process.env)) return { ok: false, suportado: false, ligado: false };
+    const suportado = loginItemSuportado(process.platform);
+    if (ligar === undefined) return { ok: true, suportado, ligado: abrirAoIniciarLigado(app, process.platform) };
+    return { ...definirAbrirAoIniciar(app, process.platform, ligar), suportado };
   });
   ipcMain.handle("podium:get-config", (e) => {
     if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
@@ -247,42 +328,9 @@ app.whenReady().then(() => {
     if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
     return lerImagem(caminho);
   });
-  // Plano 88 (G): ditado local (whisper.cpp). O estado diz o que falta instalar; a transcrição recebe o WAV e devolve só o texto.
-  const pastaVoz = path.join(app.getPath("home"), "Library", "Application Support", "Podium", "voz");
-  const vozLocal = () => voz.localizar({ env: process.env, existe: (p) => fs.existsSync(p), pastaVoz });
-  ipcMain.handle("podium:voz-estado", async (e) => {
+  ipcMain.handle("podium:editores-instalados", (e) => {
     if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
-    const l = vozLocal();
-    const mic = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("microphone") : "granted";
-    return l.ok ? { ok: true, microfone: mic } : { ok: false, motivo: l.motivo, ajuda: l.ajuda, microfone: mic };
-  });
-  ipcMain.handle("podium:voz-microfone", async (e) => {
-    if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
-    if (process.platform !== "darwin") return true;
-    return systemPreferences.askForMediaAccess("microphone");
-  });
-  ipcMain.handle("podium:voz-transcrever", async (e, bytes) => {
-    if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
-    const wav = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes) : null;
-    return voz.transcrever({
-      wav,
-      local: vozLocal(),
-      escreverTemp: (b) => {
-        const f = path.join(os.tmpdir(), `podium-voz-${process.pid}-${Date.now()}.wav`);
-        fs.writeFileSync(f, b, { mode: 0o600 });
-        return f;
-      },
-      apagar: (f) => fs.rmSync(f, { force: true }),
-      executar: (bin, args, limite) =>
-        new Promise((ok, falha) => {
-          const filho = require("node:child_process").spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"] });
-          let saida = "";
-          const t = setTimeout(() => { filho.kill(); falha({ timeout: true }); }, limite);
-          filho.stdout.on("data", (d) => { saida += d; });
-          filho.on("error", (err) => { clearTimeout(t); falha(err); });
-          filho.on("close", (code) => { clearTimeout(t); ok({ code, stdout: saida }); });
-        }),
-    });
+    return detectarEditores({ existe: (p) => fs.existsSync(p), path: process.env.PATH, home: os.homedir() });
   });
   ipcMain.handle("podium:abrir-no-editor", async (e, sessionId, editor) => {
     if (!fromTrustedFrame(e)) throw new Error("origem não autorizada");
@@ -312,11 +360,14 @@ app.whenReady().then(() => {
     }
   });
   createWindow();
+  criarBandeja();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else mostrarJanela(false);
   });
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // Plano 241: com o Tray ativo o app continua vivo sem janela (em todas as plataformas); sem Tray (modo teste) vale o comportamento antigo.
+  if (!bandeja && process.platform !== "darwin") app.quit();
 });

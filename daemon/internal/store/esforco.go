@@ -260,14 +260,19 @@ type EffortPlano struct {
 	Done      string
 	Path      string
 	CreatedAt string
+	// Plano 190 (migration 9971): o que o .md declara. Arquivos/Recursos: JSON de lista ("" = não declarado, "[]" = vazio explícito);
+	// DependeDe: JSON de lista de números ("" = não declarado); Campos: o .md é do formato novo (seção "Recursos").
+	Arquivos, Recursos, DependeDe string
+	Campos                        bool
 }
 
 // UpsertEffortPlano registra o plano em arquivo. O número é único por esforço: o primeiro arquivo vence; o mesmo arquivo registrado
 // de novo só atualiza título e "Pronto quando". Devolve true se gravou ou atualizou (false: o número já é de outro arquivo).
 func (s *Store) UpsertEffortPlano(ctx context.Context, p EffortPlano) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO effort_plano(effort_id,n,title,done,path,created_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(effort_id,n) DO UPDATE SET title=excluded.title, done=excluded.done WHERE effort_plano.path=excluded.path`,
-		p.EffortID, p.N, p.Title, p.Done, p.Path, p.CreatedAt)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO effort_plano(effort_id,n,title,done,path,created_at,arquivos,recursos,depende_de,campos) VALUES (?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(effort_id,n) DO UPDATE SET title=excluded.title, done=excluded.done, arquivos=excluded.arquivos, recursos=excluded.recursos,
+			depende_de=excluded.depende_de, campos=excluded.campos WHERE effort_plano.path=excluded.path`,
+		p.EffortID, p.N, p.Title, p.Done, p.Path, p.CreatedAt, p.Arquivos, p.Recursos, p.DependeDe, boolInt(p.Campos))
 	if err != nil {
 		return false, err
 	}
@@ -277,7 +282,7 @@ func (s *Store) UpsertEffortPlano(ctx context.Context, p EffortPlano) (bool, err
 
 // EffortPlanos lista os planos em arquivo do esforço, por número.
 func (s *Store) EffortPlanos(ctx context.Context, effortID string) ([]EffortPlano, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT effort_id,n,title,done,path,created_at FROM effort_plano WHERE effort_id=? ORDER BY n`, effortID)
+	rows, err := s.db.QueryContext(ctx, `SELECT effort_id,n,title,done,path,created_at,arquivos,recursos,depende_de,campos FROM effort_plano WHERE effort_id=? ORDER BY n`, effortID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,9 +290,11 @@ func (s *Store) EffortPlanos(ctx context.Context, effortID string) ([]EffortPlan
 	var out []EffortPlano
 	for rows.Next() {
 		var p EffortPlano
-		if err := rows.Scan(&p.EffortID, &p.N, &p.Title, &p.Done, &p.Path, &p.CreatedAt); err != nil {
+		var campos int
+		if err := rows.Scan(&p.EffortID, &p.N, &p.Title, &p.Done, &p.Path, &p.CreatedAt, &p.Arquivos, &p.Recursos, &p.DependeDe, &campos); err != nil {
 			return nil, err
 		}
+		p.Campos = campos != 0
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -296,9 +303,11 @@ func (s *Store) EffortPlanos(ctx context.Context, effortID string) ([]EffortPlan
 // EffortPlanoN lê um plano em arquivo (ErrNotFound se o número não está registrado).
 func (s *Store) EffortPlanoN(ctx context.Context, effortID string, n int) (EffortPlano, error) {
 	p := EffortPlano{EffortID: effortID, N: n}
-	err := s.db.QueryRowContext(ctx, `SELECT title,done,path,created_at FROM effort_plano WHERE effort_id=? AND n=?`, effortID, n).Scan(&p.Title, &p.Done, &p.Path, &p.CreatedAt)
+	var campos int
+	err := s.db.QueryRowContext(ctx, `SELECT title,done,path,created_at,arquivos,recursos,depende_de,campos FROM effort_plano WHERE effort_id=? AND n=?`, effortID, n).Scan(&p.Title, &p.Done, &p.Path, &p.CreatedAt, &p.Arquivos, &p.Recursos, &p.DependeDe, &campos)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
+	p.Campos = campos != 0
 	return p, err
 }

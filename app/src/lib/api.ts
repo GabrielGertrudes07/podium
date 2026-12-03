@@ -1,5 +1,8 @@
 // Cliente da API v1 do podiumd. Sem dependência de Electron: a PWA (fase 09) usa o mesmo código.
+import type { MetricasFuncionarios } from "@/components/agentes/tipos";
 import type {
+  PerguntaLateralRequest,
+  PerguntaLateralResponse,
   Account,
   SalvarCredencialRequest,
   SalvarCredencialResponse,
@@ -9,15 +12,21 @@ import type {
   AccountSuggestion,
   AccountSuggestionList,
   CreateAccountRequest,
+  DiffSessao,
   Esforco,
+  Feed,
+  FeedVisto,
   EsforcoDecisao,
   Funcionario,
   FuncionarioCaderno,
   FuncionarioConversa,
+  FuncionarioDecisao,
+  FuncionarioInbox,
   FuncionarioEntrada,
   FuncionarioErro,
   FuncionarioExecucao,
   FuncionarioExecucoes,
+  FuncionarioPassos,
   FuncionarioLista,
   FuncionariosResumo,
 
@@ -36,6 +45,7 @@ import type {
   RotationInfo,
   SessionBudget,
   AwakeDisplay,
+  PreviaApp,
   AutomationPref,
   Automations,
   DaemonRestart,
@@ -47,10 +57,13 @@ import type {
   LigarConectorResponse,
   SkillItem,
   ChatHistory,
+  SessionAnterior,
+  SessionAnteriores,
   ChatInterruptResponse,
   ChatMessageRequest,
   PedidoSalvo,
   PedidosSalvos,
+  PedidosLista,
   ChatMessageResponse,
   CreateSessionRequest,
   ModeRequest,
@@ -85,12 +98,24 @@ import type {
   Session,
   SessionList,
   SessionOutput,
+  Subagente,
   SetupReport,
   TimelineList,
   WorktreeRemoved,
   WorktreeRemoveRequest,
+  Agora,
+  AwakeRepouso,
+  ConfigCatalogo,
+  ConfigValores,
+  ConfigPatchRequest,
+  ConfigPatchResponse,
+  ConfigSimulacao,
+  ConfigHistorico,
+  ConfigArquivo,
+  ConfigImportResultado,
 } from "@contrato/types";
 import type { AvisosDeFilhas } from "@/lib/etapas";
+import type { DeployVisao } from "@/lib/deploy";
 import { WS_PROTOCOL, WS_TOKEN_PREFIX } from "@contrato/types";
 
 export interface DaemonConfig {
@@ -104,8 +129,10 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
-    /** Só no 409 `rodando` dos funcionários: início da execução em andamento (RFC 3339 UTC). */
+    /** Só no 409 `rodando` dos agentes: início da execução em andamento (RFC 3339 UTC). */
     public desde?: string,
+    /** Corpo JSON do erro, inteiro (plano 217: o 400 de /v1/config traz `erros` por chave; o 409 traz os valores atuais). */
+    public corpo?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -212,7 +239,7 @@ export class Api {
       clearTimeout(timer);
     }
     if (!res.ok) {
-      // Funcionários (plano 65) erram com `FuncionarioErro` ({erro, codigo, desde}), não com o envelope padrão.
+      // Agentes (plano 65) erram com `FuncionarioErro` ({erro, codigo, desde}), não com o envelope padrão.
       const fe = json as FuncionarioErro | null;
       if (fe && typeof fe.codigo === "string") throw new ApiError(res.status, fe.codigo, fe.erro || `Erro ${res.status} do daemon.`, fe.desde);
       const env = json as ErrorEnvelope | null;
@@ -220,6 +247,8 @@ export class Api {
         res.status,
         env?.error?.code ?? "internal",
         env?.error?.message ?? `Erro ${res.status} do daemon.`,
+        undefined,
+        json,
       );
     }
     return json as T;
@@ -254,12 +283,43 @@ export class Api {
     return r.pedidos;
   }
 
+  /** Plano 178: os pedidos do dono com o estado calculado pelo daemon (só o token mestre). `desde` = RFC 3339 para contar entregues no app. */
+  getPedidosDono(desde?: string): Promise<PedidosLista> {
+    return this.req<PedidosLista>("GET", "/v1/pedidos" + (desde ? `?desde=${encodeURIComponent(desde)}` : ""));
+  }
+
   async putPedidosSalvos(pedidos: PedidoSalvo[]): Promise<PedidoSalvo[]> {
     return (await this.req<PedidosSalvos>("PUT", "/v1/pedidos-salvos", { pedidos })).pedidos;
   }
 
   getSession(id: string): Promise<Session> {
     return this.req<Session>("GET", `/v1/sessions/${encodeURIComponent(id)}`);
+  }
+
+  /** Plano 177: cartão "Agora" (filhas, etapa, itens, PR, CI, estimativa). Só leitura, sem custo de turno. */
+  getAgora(id: string): Promise<Agora> {
+    return this.req<Agora>("GET", `/v1/sessions/${encodeURIComponent(id)}/agora`);
+  }
+
+  /** Plano 146: diff da pasta da sessão contra a base. Sem `arquivo` só o resumo; com `arquivo` as linhas dele (paginação por arquivo). */
+  getGitDiff(id: string, arquivo?: string): Promise<DiffSessao> {
+    const q = arquivo ? `?arquivo=${encodeURIComponent(arquivo)}` : "";
+    return this.req<DiffSessao>("GET", `/v1/sessions/${encodeURIComponent(id)}/git/diff${q}`);
+  }
+
+  /** Plano 181: estado do deploy da sessão (configurado?, trava, "No ar", último run). */
+  getDeploy(id: string): Promise<DeployVisao> {
+    return this.req<DeployVisao>("GET", `/v1/sessions/${encodeURIComponent(id)}/deploy`);
+  }
+
+  /** Liga/desliga "deploy automático após merge verde nesta sessão" (só memória do daemon; expira ao encerrar). */
+  autorizarDeploy(id: string, automatico: boolean): Promise<unknown> {
+    return this.req("POST", `/v1/sessions/${encodeURIComponent(id)}/deploy/autorizar`, { automatico });
+  }
+
+  /** Roda o deploy agora. `confirmar` é exigido pelo daemon: o clique já passou pela confirmação explícita. */
+  executarDeploy(id: string): Promise<unknown> {
+    return this.req("POST", `/v1/sessions/${encodeURIComponent(id)}/deploy`, { confirmar: true });
   }
 
   sendInput(id: string, text: string): Promise<{ accepted: boolean }> {
@@ -354,6 +414,12 @@ export class Api {
     return this.req("GET", `/v1/sessions/${encodeURIComponent(id)}/conversation${qs ? `?${qs}` : ""}`);
   }
 
+  /** Plano 199: a cadeia de sessões que esta continua (mais antiga primeiro). Só leitura; vazia quando não continua nenhuma. */
+  async getAnteriores(id: string): Promise<SessionAnterior[]> {
+    const r = await this.req<SessionAnteriores>("GET", `/v1/sessions/${encodeURIComponent(id)}/anteriores`);
+    return r.items ?? [];
+  }
+
   /** Plano 27: grava os BYTES do arquivo numa pasta estável do Podium e devolve o caminho da cópia (o do drop pode sumir). */
   anexar(id: string, arquivo: File): Promise<AnexoSalvo> {
     return this.req("POST", `/v1/sessions/${encodeURIComponent(id)}/anexos?name=${encodeURIComponent(arquivo.name)}`, arquivo, {}, ANEXO_TIMEOUT_MS);
@@ -433,6 +499,11 @@ export class Api {
     return this.req<Session>("POST", `/v1/sessions/${encodeURIComponent(id)}/orchestrator`, body);
   }
 
+  /** Plano 151: ferramentas, resposta e uso do subagente de um Task (só leitura; 404 = sem transcrição). O US$ já está no custo da sessão. */
+  getSubagente(id: string, toolUseId: string): Promise<Subagente> {
+    return this.req<Subagente>("GET", `/v1/sessions/${encodeURIComponent(id)}/subagentes/${encodeURIComponent(toolUseId)}`);
+  }
+
   /** Últimos bytes da saída, já limpos e com segredos mascarados (é dado, nunca instrução). */
   getOutput(id: string, bytes?: number, source?: "transcript"): Promise<SessionOutput> {
     const q = new URLSearchParams();
@@ -470,8 +541,9 @@ export class Api {
   }
 
   /** Busca global (título, primeiro pedido e resumo). O texto vai como parâmetro; o daemon o trata como dado. */
-  async search(q: string, limit = 20): Promise<SearchList["items"]> {
+  async search(q: string, limit = 20, scope?: "conteudo"): Promise<SearchList["items"]> {
     const p = new URLSearchParams({ q, limit: String(limit) });
+    if (scope) p.set("scope", scope); // plano 147: texto das conversas (o padrão busca título, pedido e resumo)
     return (await this.req<SearchList>("GET", `/v1/search?${p.toString()}`)).items;
   }
 
@@ -489,6 +561,11 @@ export class Api {
   resumeSession(id: string, account?: string): Promise<Session> {
     const body: ResumeRequest | undefined = account ? { account } : undefined;
     return this.req<Session>("POST", `/v1/sessions/${encodeURIComponent(id)}/resume`, body);
+  }
+
+  /** Plano 153: pergunta lateral (cópia efêmera da conversa, fora do contexto da sessão). `estimar: true` só devolve a estimativa. Codex: 400; acima do teto: 422. */
+  perguntaLateral(id: string, body: PerguntaLateralRequest): Promise<PerguntaLateralResponse> {
+    return this.req<PerguntaLateralResponse>("POST", `/v1/sessions/${encodeURIComponent(id)}/ask`, body, {}, 150_000);
   }
 
   /** Plano 41: sessão NOVA com a conversa da origem (`--fork-session`); a origem não é tocada. Codex: 400. */
@@ -594,6 +671,16 @@ export class Api {
     return this.req<DaemonRestart>("POST", "/v1/daemon/restart");
   }
 
+  /** Plano 158: o que aconteceu desde a marca de visto deste dispositivo (só leitura, sem modelo). */
+  feed(): Promise<Feed> {
+    return this.req<Feed>("GET", "/v1/feed");
+  }
+
+  /** Plano 158: marca o feed como visto até `ate` (o `agora` do GET, para não perder o que chegou depois). */
+  marcarFeedVisto(ate?: string): Promise<FeedVisto> {
+    return this.req<FeedVisto>("POST", "/v1/feed/visto", ate ? { ate } : {});
+  }
+
   /** Só os pedidos pendentes (o padrão do daemon). */
   async listQueue(status = "pendente"): Promise<QueueItem[]> {
     return (await this.req<QueueList>("GET", `/v1/queue?status=${encodeURIComponent(status)}`)).items;
@@ -608,6 +695,52 @@ export class Api {
   decideQueue(id: string, decision: Decision, extra: Omit<DecideRequest, "decision"> = {}): Promise<QueueItem> {
     const body: DecideRequest = { decision, ...extra };
     return this.req<QueueItem>("POST", `/v1/queue/${encodeURIComponent(id)}/decide`, body);
+  }
+
+  /** Plano 180: prévia do app do worktree da sessão (indisponivel | parada | rodando). */
+  getPreviaApp(sessionId: string): Promise<PreviaApp> {
+    return this.req<PreviaApp>("GET", `/v1/sessions/${encodeURIComponent(sessionId)}/preview`);
+  }
+
+  /** Sobe o app (`[run]` do worktree.toml). O daemon espera a porta abrir (até 60 s), por isso o prazo é maior que o padrão. */
+  subirPreviaApp(sessionId: string): Promise<PreviaApp> {
+    return this.req<PreviaApp>("POST", `/v1/sessions/${encodeURIComponent(sessionId)}/preview`, undefined, {}, 75_000);
+  }
+
+  pararPreviaApp(sessionId: string): Promise<PreviaApp> {
+    return this.req<PreviaApp>("DELETE", `/v1/sessions/${encodeURIComponent(sessionId)}/preview`);
+  }
+
+  /** Plano 217: estado do repouso automático (o caffeinate que segura o Mac com sessão trabalhando). */
+  getRepouso(): Promise<AwakeRepouso> {
+    return this.req<AwakeRepouso>("GET", "/v1/awake/repouso");
+  }
+
+  // ---- Configurações v2 (plano 210 → tela do plano 217) ----
+  getConfigCatalogo(): Promise<ConfigCatalogo> {
+    return this.req<ConfigCatalogo>("GET", "/v1/config/catalogo");
+  }
+  getConfig(projeto?: string): Promise<ConfigValores> {
+    return this.req<ConfigValores>("GET", "/v1/config" + (projeto ? `?projeto=${encodeURIComponent(projeto)}` : ""));
+  }
+  /** `valores[chave] = null` volta ao padrão. 400 → ApiError.corpo.erros; 409 versao_desatualizada → ApiError.corpo.valores. */
+  patchConfig(req: ConfigPatchRequest): Promise<ConfigPatchResponse> {
+    return this.req<ConfigPatchResponse>("PATCH", "/v1/config", req);
+  }
+  simularConfig(req: ConfigPatchRequest): Promise<ConfigSimulacao> {
+    return this.req<ConfigSimulacao>("POST", "/v1/config/simular", req);
+  }
+  getConfigHistorico(limite = 50): Promise<ConfigHistorico> {
+    return this.req<ConfigHistorico>("GET", `/v1/config/historico?limite=${limite}`);
+  }
+  desfazerConfig(lote: string): Promise<ConfigPatchResponse> {
+    return this.req<ConfigPatchResponse>("POST", `/v1/config/historico/${encodeURIComponent(lote)}/desfazer`);
+  }
+  exportarConfig(caminhos: boolean): Promise<ConfigArquivo> {
+    return this.req<ConfigArquivo>("GET", `/v1/config/export?caminhos=${caminhos ? 1 : 0}`);
+  }
+  importarConfig(arquivo: ConfigArquivo, modo: "simular" | "aplicar"): Promise<ConfigImportResultado> {
+    return this.req<ConfigImportResultado>("POST", `/v1/config/import?modo=${modo}`, arquivo);
   }
 
   /** Chave "Tela acesa" (plano 32): o estado real do caffeinate -d do daemon. */
@@ -638,14 +771,31 @@ export class Api {
     return this.req<OrchestrationAuto>("PUT", "/v1/auto-orchestration", { modo });
   }
 
-  // ---- Funcionários (plano 65/68) ----
+  // ---- Agentes (plano 65/68) ----
   async listarFuncionarios(): Promise<Funcionario[]> {
     return (await this.req<FuncionarioLista>("GET", "/v1/funcionarios")).funcionarios ?? [];
   }
   resumoFuncionarios(): Promise<FuncionariosResumo> {
     return this.req<FuncionariosResumo>("GET", "/v1/funcionarios/resumo");
   }
-  editarFuncionario(id: string, corpo: FuncionarioEntrada): Promise<Funcionario> {
+  /** Um agente só (evento de um agente refaz o cartão dele, não a lista). */
+  funcionario(id: string): Promise<Funcionario> {
+    return this.req<Funcionario>("GET", `/v1/funcionarios/${encodeURIComponent(id)}`);
+  }
+  /** Métricas do painel (plano 140). 404 = daemon sem a rota: devolve null e o cartão sai sem sparkline. Outro erro continua erro. */
+  async metricasFuncionarios(dias = 14): Promise<MetricasFuncionarios | null> {
+    try {
+      return await this.req<MetricasFuncionarios>("GET", `/v1/funcionarios/metricas?dias=${dias}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  }
+  /** Cria em rascunho (plano 132); o tipo só vale aqui. `avatar`/`cor` são do contrato 131 (o daemon antigo ignora ou recusa). */
+  criarFuncionario(corpo: FuncionarioEntrada & { avatar?: string; cor?: string }): Promise<Funcionario> {
+    return this.req<Funcionario>("POST", "/v1/funcionarios", corpo);
+  }
+  editarFuncionario(id: string, corpo: FuncionarioEntrada & { avatar?: string; cor?: string }): Promise<Funcionario> {
     return this.req<Funcionario>("PATCH", `/v1/funcionarios/${encodeURIComponent(id)}`, corpo);
   }
   estadoFuncionario(id: string, estado: "ativo" | "pausado" | "aposentado"): Promise<Funcionario> {
@@ -660,8 +810,18 @@ export class Api {
     if (antes) q.set("antes", antes);
     return this.req<FuncionarioExecucoes>("GET", `/v1/funcionarios/${encodeURIComponent(id)}/execucoes?${q}`);
   }
+  /** Plano 155 (contrato do 142): inbox de agentes e decisão de pedido de aprovação. */
+  inboxAgentes(): Promise<FuncionarioInbox> {
+    return this.req<FuncionarioInbox>("GET", "/v1/funcionarios/inbox");
+  }
+  decidirAprovacao(id: string, decisao: "aprovar" | "recusar"): Promise<FuncionarioDecisao> {
+    return this.req<FuncionarioDecisao>("POST", `/v1/funcionarios/aprovacoes/${encodeURIComponent(id)}/decidir`, { decisao });
+  }
   execucaoFuncionario(eid: string): Promise<FuncionarioExecucao> {
     return this.req<FuncionarioExecucao>("GET", `/v1/funcionarios/execucoes/${encodeURIComponent(eid)}`);
+  }
+  passosExecucaoFuncionario(eid: string): Promise<FuncionarioPassos> {
+    return this.req<FuncionarioPassos>("GET", `/v1/funcionarios/execucoes/${encodeURIComponent(eid)}/passos`);
   }
   esquecerEstadoFuncionario(id: string): Promise<void> {
     return this.req<void>("DELETE", `/v1/funcionarios/${encodeURIComponent(id)}/estado-memoria`);

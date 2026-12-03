@@ -44,7 +44,7 @@ export function EncerrarDialog(p: Props) {
         <>
           <p>Ela vai para o Histórico e pode ser retomada.</p>
           {p.session.status === "ativa" && (
-            <p className="mt-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">O agente está trabalhando e será interrompido.</p>
+            <p className="mt-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">O agente está trabalhando e será interrompido.</p>
           )}
         </>
       )}

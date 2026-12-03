@@ -39,6 +39,14 @@ const TEXTOS: Record<string, Textos> = {
     recusar: "Recusar",
     seRecusar: "Aprovar não executa nada sozinho: só responde à sessão.",
   },
+  aprovacao: {
+    titulo: "Aprovar uso de ferramenta",
+    oQue: "Comando",
+    mono: true,
+    aprovar: "Aprovar",
+    recusar: "Recusar",
+    seRecusar: "Recusar devolve a negativa à sessão.",
+  },
   automacao: {
     titulo: "Ação automática",
     oQue: "Ação",
@@ -52,11 +60,12 @@ const TEXTOS: Record<string, Textos> = {
 const PADRAO: Textos = { titulo: "Pedido da sessão", oQue: "Pedido", mono: false, aprovar: "Aprovar", recusar: "Recusar", seRecusar: "" };
 
 /** Cartão de um pedido que não tem cartão próprio: o que se pede, a explicação do daemon e Aprovar/Recusar. */
-export function CartaoPedidoGenerico({ item, ocupado, venceAs, onDecidir, grande, onAbrirFila }: { item: QueueItem; ocupado: boolean; venceAs?: string; onDecidir: (d: Decision) => void; grande?: boolean; onAbrirFila?: () => void }) {
+export function CartaoPedidoGenerico({ item, ocupado, venceAs, onDecidir, grande }: { item: QueueItem; ocupado: boolean; venceAs?: string; onDecidir: (d: Decision) => void; grande?: boolean }) {
   const t = TEXTOS[item.kind] ?? PADRAO;
   const alvo = grande ? "min-h-[44px]" : "";
-  // risco alto pede a 2ª confirmação da Fila: aqui só se recusa, e aprovar abre a Fila (nenhum dos tipos daqui nasce alto hoje)
-  const soNaFila = item.risk === "alto";
+  // plano 175: risco alto pede a 2ª confirmação aqui mesmo (a aba Fila saiu): o 1º clique só arma, o 2º aprova
+  const alto = item.risk === "alto";
+  const [armado, setArmado] = useState(false);
   return (
     <div data-testid="cartao-pedido" data-kind={item.kind} role="group" aria-label={`${t.titulo}: ${item.command}`} className="flex flex-col gap-2">
       <p className="flex flex-wrap items-baseline gap-x-1.5 text-[13px]">
@@ -72,15 +81,13 @@ export function CartaoPedidoGenerico({ item, ocupado, venceAs, onDecidir, grande
         </div>
       )}
       <div className={cn("flex flex-wrap items-center gap-2", grande && "grid grid-cols-2")}>
-        {soNaFila ? (
-          onAbrirFila && (
-            <Button variant="primary" className={alvo} onClick={onAbrirFila}>
-              Decidir na Fila
-            </Button>
-          )
+        {alto && !armado ? (
+          <Button variant="primary" className={alvo} disabled={ocupado} onClick={() => setArmado(true)}>
+            {t.aprovar}
+          </Button>
         ) : (
           <Button variant="primary" className={alvo} disabled={ocupado} onClick={() => onDecidir("aprovar")}>
-            {t.aprovar}
+            {alto ? "Entendo o risco alto: confirmar" : t.aprovar}
           </Button>
         )}
         <Button className={alvo} disabled={ocupado} onClick={() => onDecidir("negar")}>
@@ -97,7 +104,7 @@ export function CartaoPedidoGenerico({ item, ocupado, venceAs, onDecidir, grande
   );
 }
 
-export function PedidosNoChat({ cfg, itens, sessao, onDecidido, celular, onAbrirFila }: { cfg: DaemonConfig; itens: QueueItem[]; sessao: string; onDecidido: (item: QueueItem) => void; celular?: boolean; onAbrirFila?: () => void }) {
+export function PedidosNoChat({ cfg, itens, sessao, onDecidido, celular }: { cfg: DaemonConfig; itens: QueueItem[]; sessao: string; onDecidido: (item: QueueItem) => void; celular?: boolean }) {
   const [ocupado, setOcupado] = useState<Set<string>>(new Set());
   const [erro, setErro] = useState<Record<string, string>>({});
   if (itens.length === 0) return null;
@@ -129,7 +136,7 @@ export function PedidosNoChat({ cfg, itens, sessao, onDecidido, celular, onAbrir
               {virar ? (
                 <CartaoVirarOrquestradora item={it} sessao={sessao} ocupado={ocupado.has(it.id)} venceAs={venceAs} onDecidir={(d) => void decidir(it, d)} grande={celular} />
               ) : (
-                <CartaoPedidoGenerico item={it} ocupado={ocupado.has(it.id)} venceAs={venceAs} onDecidir={(d) => void decidir(it, d)} grande={celular} onAbrirFila={onAbrirFila} />
+                <CartaoPedidoGenerico item={it} ocupado={ocupado.has(it.id)} venceAs={venceAs} onDecidir={(d) => void decidir(it, d)} grande={celular} />
               )}
             </CartaoDecisao>
           </div>

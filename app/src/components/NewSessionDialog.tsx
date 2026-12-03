@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Account, Agent, Effort, Session } from "@contrato/types";
 import { Api, ApiError, type DaemonConfig } from "@/lib/api";
 import { MedidorEsforco, IconeAlerta } from "@/components/chat/IconesMenu";
-import { ajustarEsforco, descricaoModelo, ESFORCO_AVISO, ESFORCO_ROTULO, esforcosDoModelo, modeloPadrao, modelosDoAgente, useCatalogoModelos } from "@/lib/modelos";
+import { ajustarEsforco, descricaoModelo, ESFORCO_AVISO, ESFORCO_ROTULO, esforcosDoModelo, modeloPadrao, modelosDoAgente, rotuloModelo, useCatalogoModelos } from "@/lib/modelos";
 import { useAccounts } from "@/hooks/useAccounts";
 import { AGENTE_ROTULO, PROVEDOR_DO_AGENTE } from "@/lib/accounts";
 import { AREA_PADRAO } from "@/lib/sessions";
 import { caminhoValido } from "@/lib/pastas";
+import { contaPreEscolhida, ehPastaPessoal, pastasRecentes } from "@/lib/novaSessao";
 import { etapaDoErroDeLancamento } from "@/lib/setup";
 import { setasNoGrupo } from "@/lib/radios";
 import { cn } from "@/lib/cn";
@@ -37,6 +38,8 @@ export interface InicialNovaSessao {
 
 interface Props {
   inicial?: InicialNovaSessao;
+  /** Plano 238: sessões já conhecidas; delas saem as pastas recentes e a conta pré-escolhida. */
+  sessoes?: Session[];
   cfg: DaemonConfig;
   onClose: () => void;
   onCreated: (s: Session) => void;
@@ -48,7 +51,7 @@ interface Props {
   now?: () => Date;
 }
 
-export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaContas, onAbrirPassos, now = () => new Date() }: Props) {
+export function NewSessionDialog({ inicial, sessoes, cfg, onClose, onCreated, onIrParaContas, onAbrirPassos, now = () => new Date() }: Props) {
   const { items, state, message, reload } = useAccounts(cfg, true);
   const [passo, setPasso] = useState<Passo>(1);
   const [account, setAccount] = useState(inicial?.account ?? "");
@@ -68,7 +71,10 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
   const esforcosAceitos = esforcosDoModelo(model);
   const { effort, ajustado: esforcoAjustado } = ajustarEsforco(esforcoEscolhido, esforcosAceitos);
   const [title, setTitle] = useState("");
-  const [folder, setFolder] = useState(inicial?.folder || "~/");
+  const [folder, setFolder] = useState(inicial?.folder || ""); // plano 238: nunca "~" como padrão silencioso
+  const [confirmaHome, setConfirmaHome] = useState(false);
+  const recentes = pastasRecentes(sessoes ?? []);
+  const preAplicada = useRef(false);
   const [comoOrquestradora, setComoOrquestradora] = useState(false); // plano 71: nasce orquestradora, sem pedido de permissão
   const [usarWorktree, setUsarWorktree] = useState(false); // desmarcada: worktree só quando o dono pede
   const [leveEscolhida, setLeveEscolhida] = useState<boolean | null>(null); // plano 87: null = o padrão (ligada no chat, salvo orquestradora; no terminal nasce desligada)
@@ -135,6 +141,17 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
     setFocarAbrir(true);
   }, [inicial, state, items]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Plano 238: sem origem, pré-seleciona a conta; com uma conta só, pula o passo 1.
+  useEffect(() => {
+    if (inicial || !sessoes || state !== "ok" || preAplicada.current || items.length === 0) return;
+    preAplicada.current = true;
+    const id = contaPreEscolhida(items, sessoes ?? []);
+    const c = items.find((x) => x.id === id);
+    if (!c) return;
+    escolherConta(c);
+    if (items.length === 1) setPasso(2);
+  }, [inicial, state, items]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const contaEscolhida = items.find((c) => c.id === account);
   const faltaOrcamento = orcamento.trim() !== "" && orcamentoValido(orcamento) === null ? "O orçamento deve ser um valor em dólares maior que 0 (ou deixe vazio)." : "";
   const faltasPasso: Record<Passo, string> = {
@@ -152,6 +169,15 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
       setAgent(ag);
       setModelo("");
     }
+  }
+
+  /** Plano 238: "~" inteiro só abre depois de o dono confirmar. */
+  function pedirCriar(caminho: string, nova = false) {
+    if (ehPastaPessoal(caminho) && !confirmaHome) {
+      setConfirmaHome(true);
+      return;
+    }
+    void criar(caminho, nova);
   }
 
   async function criar(caminho: string, nova = false) {
@@ -185,6 +211,10 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
   async function abrirPeloBotao() {
     if (falta || enviando) return;
     setErro("");
+    if (ehPastaPessoal(folder) && !confirmaHome) {
+      setConfirmaHome(true);
+      return;
+    }
     try {
       const r = await new Api(cfg).completePath(folder);
       if (r.valid) void criar(r.resolved);
@@ -302,7 +332,7 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
                         onClick={() => escolherConta(a)}
                         className={cn(
                           "flex min-h-9 flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left",
-                          on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/60",
+                          on ? "border-foreground/50 bg-muted" : "border-border hover:bg-muted/60",
                         )}
                       >
                         <CotaDaConta
@@ -362,7 +392,7 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
               {ESFORCO_ROTULO[effort]}
             </span>
             {ESFORCO_AVISO[effort] && (
-              <span className="inline-flex items-center gap-1 text-wait-text">
+              <span className="inline-flex items-center gap-1 text-aviso-texto">
                 <IconeAlerta className="h-3 w-3" />
                 {ESFORCO_AVISO[effort]}
               </span>
@@ -378,7 +408,7 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
           )}
 
           {agent === "claude" && (
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-border px-3 py-2">
+            <div className="mt-3 flex items-start gap-2 rounded-2xl bg-superficie-3 px-3 py-2">
               <input id="ns-leve" type="checkbox" checked={conversaLeve} onChange={(e) => setLeveEscolhida(e.target.checked)} className="mt-0.5 h-4 w-4" />
               <label htmlFor="ns-leve" className="text-[12px]">
                 <span className="font-medium text-foreground">Conversa leve: sem skills e conectores, mais barata</span>
@@ -396,11 +426,11 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
           >
             <span aria-hidden="true" className={cn("inline-block transition-transform motion-reduce:transition-none", maisOpcoes && "rotate-90")}>›</span>
             Mais opções
-            {(comoOrquestradora || usarWorktree || (!emChat && agent === "claude") || title.trim() !== "" || orcamento.trim() !== "") && !maisOpcoes && <span className="text-[11px] text-primary">· em uso</span>}
+            {(comoOrquestradora || usarWorktree || (!emChat && agent === "claude") || title.trim() !== "" || orcamento.trim() !== "") && !maisOpcoes && <span className="text-[11px] text-foreground">· em uso</span>}
           </button>
           {maisOpcoes && (
             <div id="ns-mais" className="mt-1 flex flex-col gap-2.5">
-              <div className="flex items-start gap-2 rounded-2xl border border-border px-3 py-2">
+              <div className="flex items-start gap-2 rounded-2xl bg-superficie-3 px-3 py-2">
                 <input id="ns-orquestradora" type="checkbox" checked={comoOrquestradora} onChange={(e) => setComoOrquestradora(e.target.checked)} className="mt-0.5 h-4 w-4" />
                 <label htmlFor="ns-orquestradora" className="text-[12px]">
                   <span className="font-medium text-foreground">Criar como orquestradora</span>
@@ -408,7 +438,7 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
                 </label>
               </div>
               {agent === "claude" && (
-                <div className="flex items-start gap-2 rounded-2xl border border-border px-3 py-2">
+                <div className="flex items-start gap-2 rounded-2xl bg-superficie-3 px-3 py-2">
                   <input id="ns-chat" type="checkbox" checked={!emChat} onChange={(e) => setEmChat(!e.target.checked)} className="mt-0.5 h-4 w-4" />
                   <label htmlFor="ns-chat" className="text-[12px]">
                     <span className="font-medium text-foreground">Abrir como terminal</span>
@@ -416,7 +446,7 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
                   </label>
                 </div>
               )}
-              <div className="flex items-start gap-2 rounded-2xl border border-border px-3 py-2">
+              <div className="flex items-start gap-2 rounded-2xl bg-superficie-3 px-3 py-2">
                 <input id="ns-worktree" type="checkbox" checked={usarWorktree} onChange={(e) => setUsarWorktree(e.target.checked)} className="mt-0.5 h-4 w-4" />
                 <label htmlFor="ns-worktree" className="text-[12px]">
                   <span className="font-medium text-foreground">Usar worktree</span>
@@ -461,10 +491,44 @@ export function NewSessionDialog({ inicial, cfg, onClose, onCreated, onIrParaCon
       {passo === 3 && (
         <div data-passo="3">
           <p data-testid="ns-resumo" className="mb-2 truncate text-[12px] text-muted-foreground">
-            {contaEscolhida?.name} · {AGENTE_ROTULO[agent]} · {model}
+            {contaEscolhida?.name} · {AGENTE_ROTULO[agent]} · {rotuloModelo(model)}
           </p>
           <label htmlFor="ns-pasta" className="mb-1 block text-[12px] text-muted-foreground">Pasta do projeto</label>
-          <PastaProjeto cfg={cfg} value={folder} onChange={setFolder} onConfirmar={(c, nova) => void criar(c, nova)} desabilitado={enviando} />
+          {recentes.length > 0 && (
+            <div data-testid="ns-recentes" className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">Recentes:</span>
+              {recentes.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  title={r}
+                  disabled={enviando}
+                  onClick={() => {
+                    setFolder(r);
+                    setConfirmaHome(false);
+                  }}
+                  className="max-w-[16rem] truncate rounded-full border border-border px-2.5 py-1 text-[12px] hover:bg-muted"
+                >
+                  {r.split("/").filter(Boolean).pop() ?? r}
+                </button>
+              ))}
+            </div>
+          )}
+          <PastaProjeto cfg={cfg} value={folder} onChange={(v) => { setFolder(v); setConfirmaHome(false); }} onConfirmar={(c, nova) => pedirCriar(c, nova)} desabilitado={enviando} />
+        </div>
+      )}
+
+      {confirmaHome && passo === 3 && (
+        <div role="alertdialog" aria-label="Confirmar pasta pessoal" className="mt-3 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2">
+          <p>O agente verá todos os seus arquivos (a pasta pessoal inteira). Abrir a sessão em ~ mesmo assim?</p>
+          <div className="mt-2 flex gap-2">
+            <Button variant="outline" disabled={enviando} onClick={() => void abrirPeloBotao()}>
+              Abrir em ~ mesmo assim
+            </Button>
+            <Button variant="ghost" disabled={enviando} onClick={() => setConfirmaHome(false)}>
+              Escolher outra pasta
+            </Button>
+          </div>
         </div>
       )}
 

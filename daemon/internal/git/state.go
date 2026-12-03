@@ -32,7 +32,9 @@ type prSnapshot struct {
 	State   string // aberto | mergeado | fechado
 	URL     string
 	HeadSHA string
-	Checks  api.GitChecks
+	// MergeSHA (planos 178 e 184): commit de merge no remoto, só com o PR mergeado. Vazio se o gh não informou.
+	MergeSHA string
+	Checks   api.GitChecks
 }
 
 func (s *Service) invalidate(dir string) {
@@ -124,10 +126,13 @@ func classifyGH(err error) (ghErrKind, string) {
 }
 
 type ghPRJSON struct {
-	Number            int    `json:"number"`
-	State             string `json:"state"`
-	URL               string `json:"url"`
-	HeadRefOid        string `json:"headRefOid"`
+	Number      int    `json:"number"`
+	State       string `json:"state"`
+	URL         string `json:"url"`
+	HeadRefOid  string `json:"headRefOid"`
+	MergeCommit *struct {
+		Oid string `json:"oid"`
+	} `json:"mergeCommit"`
 	StatusCheckRollup []struct {
 		Typename   string `json:"__typename"`
 		Status     string `json:"status"`
@@ -142,6 +147,9 @@ func parsePR(out string) (*prSnapshot, error) {
 		return nil, fmt.Errorf("resposta do gh ilegível: %w", err)
 	}
 	p := &prSnapshot{Number: j.Number, URL: j.URL, HeadSHA: j.HeadRefOid}
+	if j.MergeCommit != nil {
+		p.MergeSHA = j.MergeCommit.Oid
+	}
 	switch strings.ToUpper(j.State) {
 	case "OPEN":
 		p.State = "aberto"
@@ -218,7 +226,7 @@ func (s *Service) loadPR(ctx context.Context, dir, branch string) (*prSnapshot, 
 			cancel()
 			return nil, err
 		}
-		out, err := s.o.Run.Run(cctx, dir, "gh", "pr", "view", "--json", "number,state,url,headRefOid,statusCheckRollup", "--", branch)
+		out, err := s.o.Run.Run(cctx, dir, "gh", "pr", "view", "--json", "number,state,url,headRefOid,mergeCommit,statusCheckRollup", "--", branch)
 		cancel()
 		if err == nil {
 			p, perr := parsePR(out)
@@ -321,7 +329,7 @@ func (s *Service) Inspect(ctx context.Context, dir string, wt *Worktree, withPR 
 		}
 	}
 	if pr != nil {
-		gs.PR = &api.GitPR{Number: pr.Number, State: pr.State, URL: pr.URL, Checks: pr.Checks, HeadSHA: pr.HeadSHA}
+		gs.PR = &api.GitPR{Number: pr.Number, State: pr.State, URL: pr.URL, Checks: pr.Checks, HeadSHA: pr.HeadSHA, MergeSHA: pr.MergeSHA}
 	}
 	if wt != nil {
 		gw := &api.GitWorktree{Path: wt.Path, Branch: wt.Branch, Blockers: []string{}}

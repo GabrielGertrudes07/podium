@@ -162,10 +162,12 @@ func (m *Manager) ReportStatus(ctx context.Context, id string, r api.ReportReque
 	if x.ParentID == nil {
 		return &InvalidError{"a sessão não tem orquestradora mãe: só executora reporta status"}
 	}
+	m.registrarSinalDepuracao(ctx, id, r.PreferirCompact) // plano 133
 	if r.Concluida {
 		if err := m.st.SetConcluded(ctx, id, true); err != nil {
 			return err
 		}
+		m.relatoFinal.Store(id, r) // plano 195: a conferência de entrega confronta o PR citado
 	}
 	now := store.Now()
 	ev := api.ChildEvent{Kind: store.ChildReport, ChildID: id, Title: x.Title, At: now,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DaemonStatus } from "@contrato/types";
 import { Api, type DaemonConfig } from "@/lib/api";
+import { useIntervaloVisivel } from "./useIntervaloVisivel";
 
 /** De quanto em quanto tempo o app relê se há versão nova do daemon esperando reinício. */
 export const STATUS_POLL_MS = 30_000;
@@ -22,12 +23,11 @@ export function useStatusDaemon(cfg: DaemonConfig) {
   useEffect(() => {
     alive.current = true;
     void reload();
-    const t = setInterval(() => void reload(), STATUS_POLL_MS);
     return () => {
       alive.current = false;
-      clearInterval(t);
     };
   }, [reload]);
+  useIntervaloVisivel(() => void reload(), STATUS_POLL_MS);
 
   return { status, reload };
 }

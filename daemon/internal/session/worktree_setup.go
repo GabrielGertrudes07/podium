@@ -11,9 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/GabrielGertrudes07/podium/daemon/internal/deploy"
 )
 
 // Plano 107: setup do worktree por repositório. `.podium/worktree.toml` na raiz do repo (versionado) declara
@@ -21,6 +24,18 @@ import (
 //	copiar   = [".env.testing", "vendor"]   # copia do repo para o worktree (só se ignorado pelo git)
 //	ligar    = ["node_modules"]             # symlink no worktree apontando para o repo
 //	preparar = "composer install"           # roda no worktree antes do agente (sh -c)
+//
+//	[run]                                   # plano 180: "Rodar" a prévia do app deste worktree (botão no cabeçalho da sessão)
+//	comando  = "pnpm dev --port $PORT"      # sh -c no worktree; o daemon escolhe a porta livre e a passa na variável abaixo
+//	porta    = 5173                         # opcional: porta fixa (ocupada = erro claro); sem ela, o daemon escolhe uma livre
+//	variavel = "PORT"                       # opcional: nome da variável de ambiente da porta (padrão PORT)
+//
+//	[deploy]                                # plano 181: ação "Deploy" (pacote deploy); NÃO é lida pelo setup, só pelo deploy
+//	comando = "scripts/deploy.sh"
+//	alvo = "vps"
+//	[verificacao]                           # plano 195: conferência de entrega ao concluir (concluida=true), sem LLM
+//	conferir = true                         # opcional: false desliga a conferência neste repositório (padrão true)
+//	rapido   = "scripts/teste-afetado.sh"   # opcional: comando rápido rodado no worktree (sem shell, com timeout); saída != 0 devolve a executora
 //
 // Sem o arquivo, nada muda. Caminhos só relativos, dentro da raiz; absoluto, '..' e symlink de origem são recusados.
 
@@ -36,15 +51,100 @@ type worktreeSetup struct {
 	Copiar   []string
 	Ligar    []string
 	Preparar string
+	Run      *RunConfig         // plano 180: seção [run]; nil = o repositório não declarou prévia
+	Verif    *VerificacaoConfig // plano 195: seção [verificacao]; nil = padrão (conferir ligada, sem comando rápido)
+	// Deploy (plano 181): seção [deploy]. Erro nela vira DeployErr e NÃO derruba o setup do worktree (copiar/ligar/preparar
+	// seguem valendo); o deploy é que fica indisponível, com o erro visível no cartão.
+	Deploy    *deploy.Config
+	DeployErr error
+}
+
+// RunConfig é a seção [run] do worktree.toml (plano 180).
+type RunConfig struct {
+	Comando  string // sh -c, no worktree
+	Porta    int    // 0 = o daemon escolhe uma porta livre
+	Variavel string // variável de ambiente que leva a porta ao comando (padrão PORT)
+}
+
+// VerificacaoConfig é a seção [verificacao] do worktree.toml (plano 195).
+type VerificacaoConfig struct {
+	Conferir bool   // false desliga a conferência de entrega do projeto
+	Rapido   string // comando rápido (argv por espaços, sem shell); "" = não roda
+}
+
+// LerVerificacao devolve a seção [verificacao] do .podium/worktree.toml de dir. Sem arquivo, sem seção ou com o arquivo inválido
+// vale o padrão (conferir ligada, sem comando rápido): um toml quebrado não pode travar a conclusão da executora.
+func LerVerificacao(dir string) VerificacaoConfig {
+	padrao := VerificacaoConfig{Conferir: true}
+	raw, err := os.ReadFile(filepath.Join(dir, worktreeConfigPath))
+	if err != nil {
+		return padrao
+	}
+	cfg, err := parseWorktreeConfig(string(raw))
+	if err != nil || cfg.Verif == nil {
+		return padrao
+	}
+	return *cfg.Verif
+}
+
+var reVariavelEnv = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// LerRun devolve a seção [run] do .podium/worktree.toml de dir (nil, nil se não há arquivo ou seção).
+func LerRun(dir string) (*RunConfig, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, worktreeConfigPath))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("não li %s: %w", worktreeConfigPath, err)
+	}
+	cfg, err := parseWorktreeConfig(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("%s inválido: %w", worktreeConfigPath, err)
+	}
+	return cfg.Run, nil
+}
+
+// parseStr lê um texto entre aspas duplas (com escapes) ou simples.
+func parseStr(v string) (string, error) {
+	s, err := strconv.Unquote(v)
+	if err != nil {
+		if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
+			return v[1 : len(v)-1], nil
+		}
+		return "", errors.New("esperado texto entre aspas")
+	}
+	return s, nil
 }
 
 // parseWorktreeConfig lê o subconjunto de TOML usado: chaves string e listas de strings (podem quebrar linha).
 func parseWorktreeConfig(src string) (worktreeSetup, error) {
 	var c worktreeSetup
 	lines := strings.Split(src, "\n")
+	secao := ""
+	var kvDeploy map[string]string
+	var errDeploy error
 	for i := 0; i < len(lines); i++ {
 		ln := strings.TrimSpace(stripComment(lines[i]))
 		if ln == "" {
+			continue
+		}
+		if strings.HasPrefix(ln, "[") && strings.HasSuffix(ln, "]") && !strings.Contains(ln, "=") {
+			switch strings.TrimSpace(ln[1 : len(ln)-1]) {
+			case "run":
+				secao = "run"
+				c.Run = &RunConfig{}
+			case "verificacao":
+				secao = "verificacao"
+				c.Verif = &VerificacaoConfig{Conferir: true}
+			case "deploy":
+				if kvDeploy != nil {
+					return c, fmt.Errorf("linha %d: seção [deploy] repetida", i+1)
+				}
+				secao, kvDeploy = "deploy", map[string]string{}
+			default:
+				return c, fmt.Errorf("linha %d: seção desconhecida %s", i+1, ln)
+			}
 			continue
 		}
 		k, v, ok := strings.Cut(ln, "=")
@@ -55,6 +155,25 @@ func parseWorktreeConfig(src string) (worktreeSetup, error) {
 		for strings.HasPrefix(v, "[") && !strings.HasSuffix(v, "]") && i+1 < len(lines) {
 			i++
 			v += " " + strings.TrimSpace(stripComment(lines[i]))
+		}
+		switch secao {
+		case "run":
+			if err := c.Run.set(k, v); err != nil {
+				return c, fmt.Errorf("[run] %s: %w", k, err)
+			}
+			continue
+		case "verificacao":
+			if err := c.Verif.set(k, v); err != nil {
+				return c, fmt.Errorf("[verificacao] %s: %w", k, err)
+			}
+			continue
+		case "deploy":
+			sv, err := parseStr(v)
+			if err != nil && errDeploy == nil {
+				errDeploy = fmt.Errorf("[deploy] %s: %w", k, err)
+			}
+			kvDeploy[k] = sv
+			continue
 		}
 		switch k {
 		case "copiar", "ligar":
@@ -68,20 +187,118 @@ func parseWorktreeConfig(src string) (worktreeSetup, error) {
 				c.Ligar = l
 			}
 		case "preparar":
-			s, err := strconv.Unquote(v)
+			s, err := parseStr(v)
 			if err != nil {
-				if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
-					s = v[1 : len(v)-1]
-				} else {
-					return c, errors.New("preparar: esperado texto entre aspas")
-				}
+				return c, errors.New("preparar: " + err.Error())
 			}
 			c.Preparar = s
 		default:
 			return c, fmt.Errorf("chave desconhecida %q", k)
 		}
 	}
+	if c.Run != nil {
+		if c.Run.Comando == "" {
+			return c, errors.New("[run] comando: obrigatório")
+		}
+		if c.Run.Variavel == "" {
+			c.Run.Variavel = "PORT"
+		}
+	}
+	if kvDeploy != nil {
+		if errDeploy != nil {
+			c.DeployErr = errDeploy
+		} else if d, err := deploy.FromKV(kvDeploy); err != nil {
+			c.DeployErr = err
+		} else {
+			c.Deploy = &d
+		}
+	}
 	return c, nil
+}
+
+func (v *VerificacaoConfig) set(k, val string) error {
+	switch k {
+	case "conferir":
+		b, err := strconv.ParseBool(val)
+		if err != nil {
+			return errors.New("esperado true ou false")
+		}
+		v.Conferir = b
+	case "rapido":
+		s, err := strconv.Unquote(val)
+		if err != nil {
+			if len(val) >= 2 && val[0] == '\'' && val[len(val)-1] == '\'' {
+				s = val[1 : len(val)-1]
+			} else {
+				return errors.New("esperado texto entre aspas")
+			}
+		}
+		v.Rapido = strings.TrimSpace(s)
+	default:
+		return errors.New("chave desconhecida")
+	}
+	return nil
+}
+
+func (r *RunConfig) set(k, v string) error {
+	switch k {
+	case "comando", "variavel":
+		s, err := strconv.Unquote(v)
+		if err != nil {
+			if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
+				s = v[1 : len(v)-1]
+			} else {
+				return errors.New("esperado texto entre aspas")
+			}
+		}
+		if k == "comando" {
+			if strings.TrimSpace(s) == "" {
+				return errors.New("vazio")
+			}
+			r.Comando = s
+			return nil
+		}
+		if !reVariavelEnv.MatchString(s) {
+			return fmt.Errorf("%q não é nome de variável de ambiente", s)
+		}
+		r.Variavel = s
+	case "porta":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1024 || n > 65535 {
+			return errors.New("esperado número entre 1024 e 65535")
+		}
+		r.Porta = n
+	default:
+		return errors.New("chave desconhecida")
+	}
+	return nil
+}
+
+// LerDeploy lê o [deploy] do worktree.toml na raiz do repositório. deploy.ErrSemDeploy se não há arquivo ou seção;
+// [deploy] inválido volta como erro (o deploy só roda com ele válido).
+func LerDeploy(repo string) (deploy.Config, error) {
+	raw, err := os.ReadFile(filepath.Join(repo, worktreeConfigPath))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return deploy.Config{}, deploy.ErrSemDeploy
+		}
+		return deploy.Config{}, fmt.Errorf("não li %s: %w", worktreeConfigPath, err)
+	}
+	return lerDeployTexto(string(raw))
+}
+
+// lerDeployTexto extrai o [deploy] do texto de um worktree.toml (o do disco ou o de um commit).
+func lerDeployTexto(raw string) (deploy.Config, error) {
+	c, err := parseWorktreeConfig(raw)
+	switch {
+	case err != nil:
+		return deploy.Config{}, fmt.Errorf("%s inválido: %w", worktreeConfigPath, err)
+	case c.DeployErr != nil:
+		return deploy.Config{}, c.DeployErr
+	case c.Deploy == nil:
+		return deploy.Config{}, deploy.ErrSemDeploy
+	}
+	return *c.Deploy, nil
 }
 
 func stripComment(s string) string {

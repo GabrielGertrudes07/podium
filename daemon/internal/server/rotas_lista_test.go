@@ -22,13 +22,19 @@ var reRota = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE|HEAD) /`)
 
 // Rotas registradas por padrão montado em tempo de execução (o literal inteiro não existe no fonte).
 var rotasMontadasEmCodigo = map[string]string{
-	"POST /v1/efforts/{id}/approve":        "ciclo/http.go monta POST /v1/efforts/{id}/<ação> num laço",
-	"POST /v1/efforts/{id}/adjust":         "idem",
-	"POST /v1/efforts/{id}/reject":         "idem",
-	"GET /v1/funcionarios/{id}/caderno":    "funcionario/http.go monta GET /v1/funcionarios/{id}/<sub> e /execucoes/{eid}",
-	"GET /v1/funcionarios/{id}/execucoes":  "idem",
-	"GET /v1/funcionarios/execucoes/{eid}": "idem",
-	"GET /.well-known/assetlinks.json":     "remoto/routes.go (caminho sem o método no literal)",
+	"POST /v1/efforts/{id}/approve":               "ciclo/http.go monta POST /v1/efforts/{id}/<ação> num laço",
+	"POST /v1/efforts/{id}/adjust":                "idem",
+	"POST /v1/efforts/{id}/reject":                "idem",
+	"GET /v1/funcionarios/{id}/caderno":           "funcionario/http.go monta GET /v1/funcionarios/{id}/<sub> e /execucoes/{eid}",
+	"GET /v1/funcionarios/{id}/execucoes":         "idem",
+	"GET /v1/funcionarios/execucoes/{eid}":        "idem",
+	"GET /v1/funcionarios/{id}/gatilho":           "funcionario/http.go despacha em get2 (plano 156)",
+	"GET /v1/funcionarios/{id}/encadeamento":      "idem",
+	"POST /v1/funcionarios/{id}/gatilho/{token}":  "funcionario/gatilho.go despacha em POST /v1/funcionarios/{a}/{b}/{c} (conflita com execucoes/{eid}/cancelar)",
+	"GET /v1/funcionarios/{id}/versoes":           "idem (plano 157: despachante get2)",
+	"GET /v1/funcionarios/execucoes/{eid}/passos": "funcionario/passos_http.go despacha em GET /v1/funcionarios/{a}/{b}/{c} (conflita com {id}/versoes/{n}; planos 139 e 157)",
+	"GET /v1/funcionarios/{id}/versoes/{n}":       "idem",
+	"GET /.well-known/assetlinks.json":            "remoto/routes.go (caminho sem o método no literal)",
 }
 
 // Rotas que o daemon registra mas o API.md nunca descreveu (dívida anterior ao plano 71): entram na lista quando alguém escrever a linha.
@@ -41,6 +47,8 @@ var rotasSemLinhaNoAPIMd = map[string]bool{
 	"POST /v1/sessions/{id}/child-requests/{item}/decide": true,
 	"POST /v1/efforts/{id}/":                              true, // prefixo do laço acima
 	"GET /v1/funcionarios/{a}/{b}":                        true, // prefixo do laço acima
+	"POST /v1/funcionarios/{a}/{b}/{c}":                   true, // despachante do webhook (plano 156)
+	"GET /v1/funcionarios/{a}/{b}/{c}":                    true, // despachante de passos e versões (planos 139 e 157)
 }
 
 func semQuery(r string) string {

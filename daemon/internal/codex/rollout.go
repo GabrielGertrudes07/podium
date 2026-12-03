@@ -190,14 +190,39 @@ func Follow(ctx context.Context, o Options, sink func(status.Event), onID func(s
 		}
 	}
 	defer release(path)
+	// Plano 249: sem mudança o intervalo cresce (poll → 2 s); qualquer linha nova volta ao poll.
+	espera := poll
+	timer := time.NewTimer(espera)
+	defer timer.Stop()
 	for {
-		off = drain(path, off, sink)
+		novo := drain(path, off, sink)
+		espera = proximoIntervalo(espera, poll, novo != off)
+		off = novo
+		timer.Reset(espera)
 		select {
 		case <-ctx.Done():
 			return // não entrega o que sobrou depois do fim do processo
-		case <-tick.C:
+		case <-timer.C:
 		}
 	}
+}
+
+// intervaloMaxRollout é o teto do backoff do poll do rollout (sessão parada acorda ≤ 1×/2 s).
+const intervaloMaxRollout = 2 * time.Second
+
+// proximoIntervalo: com mudança volta a base; sem mudança dobra até intervaloMaxRollout.
+func proximoIntervalo(atual, base time.Duration, mudou bool) time.Duration {
+	if mudou {
+		return base
+	}
+	n := atual * 2
+	if n > intervaloMaxRollout {
+		n = intervaloMaxRollout
+	}
+	if n < base {
+		n = base
+	}
+	return n
 }
 
 // drain lê as linhas completas a partir de off e devolve o novo deslocamento (linha parcial fica para depois).

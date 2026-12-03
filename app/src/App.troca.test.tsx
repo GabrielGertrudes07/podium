@@ -1,5 +1,5 @@
 // Plano 22: troca de sessão no teto de contexto no Mac. O daemon troca sozinho: o chat não tem cartão de aprovação; o evento session.rotated
-// leva o dono à sessão nova, onde aparece o aviso "Continuou em nova sessão" (com link para a antiga). O app só avisa o daemon do texto no campo.
+// leva o dono à sessão nova, sem aviso fixo (plano 285: o divisor "Trocou de sessão" já basta). O app só avisa o daemon do texto no campo.
 import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,19 +85,14 @@ describe("troca automática no chat do Mac (plano 22)", () => {
     expect(screen.queryByTestId("continuou-em-nova")).not.toBeInTheDocument();
   });
 
-  it("quando o daemon troca, o app navega para a nova e mostra 'Continuou em nova sessão' com link para a antiga; a antiga sai da lista", async () => {
+  it("quando o daemon troca, o app navega para a nova, sem aviso fixo 'Continuou em nova sessão'; a antiga sai da lista", async () => {
     await montar();
     sessoes = [{ ...antiga, status: "encerrada", ended_at: "2026-11-30T12:05:00Z" }, nova];
     await enviar({ type: "session.rotated", at: "2026-11-30T12:05:00Z", data: { old_id: antiga.id, new_id: nova.id, title: nova.title, message: "" } });
     await waitFor(() => expect(localStorage.getItem("podium.selected")).toBe(nova.id));
     await waitFor(() => expect(screen.getByTestId("cabecalho-titulo")).toHaveTextContent("Sessão cheia (2)"));
-    const aviso = await screen.findByTestId("continuou-em-nova");
-    expect(within(aviso).getByText("Continuou em nova sessão")).toBeInTheDocument();
-    expect(aviso.textContent).toContain("Sessão cheia"); // título da antiga
-    expect(within(aviso).queryByRole("button", { name: /Abrir sessão nova|Aprovar/ })).toBeNull(); // nada a decidir
+    expect(screen.queryByTestId("continuou-em-nova")).not.toBeInTheDocument();
     expect(document.querySelector(`[data-session-id="${antiga.id}"]`)).toBeNull(); // a antiga encerrada saiu da lista
-    await userEvent.click(within(aviso).getByTestId("continuou-abrir-antiga"));
-    expect(await screen.findByRole("searchbox", { name: "Buscar no histórico" })).toHaveValue("Sessão cheia"); // a antiga está no Histórico
   });
 
   it("session.rotated de outra sessão não arrasta o dono que olha para outra", async () => {

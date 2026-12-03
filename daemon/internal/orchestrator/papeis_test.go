@@ -235,7 +235,8 @@ func TestTamanhoPorTurnoDasSessoes(t *testing.T) {
 		reduz float64
 	}{
 		{"sessão comum", tam(InstrucoesTriagem, comum), 1600, 4319, 0.60},
-		{"orquestradora", tam(Instrucoes, orq), 13000, 20258, 0.35},
+		// plano 147: +364 B de buscar_historico; plano 178: +~450 B de registrar_pedido e do campo pedidos em criar_plano (lote 8b: soma dos dois)
+		{"orquestradora", tam(Instrucoes, orq), 14400, 20258, 0.29}, // lote 8b: soma dos planos 147, 178 e 190 (14200 B, 29,9%); teto 13400→14400, redução 33%→29%
 		{"executora", tam(InstrucoesExecutora, exec), 1600 + 450, 2555, 0.20},
 	}
 	for _, c := range casos {

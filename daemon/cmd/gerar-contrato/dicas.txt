@@ -32,9 +32,9 @@ enum PapelCiclo PapelPlanejar..PapelDecidir
 enum RiscoPlano RiscoPlanoBaixo..RiscoPlanoCritico
 enum FuncionarioTipo FuncTipoScript..FuncTipoLeitor
 enum FuncionarioEstado FuncEstadoRascunho..FuncEstadoAposentado
-enum FuncionarioExecEstado FuncExecAgendada..FuncExecCancelada
+enum FuncionarioExecEstado FuncExecAgendada..FuncExecCancelada +aguardando_aprovacao
 enum FuncionarioGatilho FuncGatAgenda..FuncGatRecuperacao
-enum FuncionarioErroCodigo FuncErrCorpoInvalido..FuncErrInterno
+enum FuncionarioErroCodigo FuncErrCorpoInvalido..FuncErrInterno +expirado +ja_decidido
 enum ChatKind ChatTurnStart..ChatQueue
 enum ChatAskKind AskPermission..AskPlan
 enum ChatToolStatus ToolRunning..ToolWaiting
@@ -45,6 +45,7 @@ enum ErrorCode Code* +stale_version +critico_nao_confirmado
 enum EventType Event*
 enum PRState PRAberto..PRFechado
 enum ChecksState ChecksOK..ChecksNenhum
+enum PreviaEstado PreviaIndisponivel..PreviaRodando
 
 # nomes diferentes no TS (o app usa o nome em português)
 nome Effort Esforco
@@ -157,6 +158,10 @@ campo FuncionarioEstadoRequest.estado "ativo" | "pausado" | "aposentado"
 campo FuncionarioExecucao.gatilho FuncionarioGatilho
 campo FuncionarioExecucao.estado FuncionarioExecEstado
 campo FuncionarioCadernoItem.origem "execucao" | "conversa" | "dono"
+campo FuncionarioAprovacao.tipo "estimativa_teto" | "retomar_pausa"
+campo FuncionarioAprovacao.estado "pendente" | "aprovado" | "recusado" | "expirado"
+campo FuncionarioInboxItem.tipo "aprovacao" | "pausa" | "alerta" | "falha"
+campo FuncionarioDecidirRequest.decisao "aprovar" | "recusar"
 campo ChatEvent.kind ChatKind
 campo ChatEvent.role "user" | "assistant"
 campo ChatBlock.type ChatBlockType
@@ -200,3 +205,4 @@ opcional ConsumoAjustesRequest.context_ceiling
 opcional Saude.hooks_silenciosos
 opcional Saude.avisos_retidos
 opcional Saude.backup
+campo PreviaApp.estado PreviaEstado

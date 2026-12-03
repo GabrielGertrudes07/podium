@@ -111,7 +111,7 @@ describe("MobileShell: sessão em chat", () => {
     fila = [it];
     historico = [permissao(it.id)];
     const u = await abreChat();
-    const botao = await screen.findByRole("button", { name: /^Permitir$/ });
+    const botao = await screen.findByRole("button", { name: /^Permitir uma vez$/ });
     expect(botao.className).toMatch(/min-h-\[44px\]/);
     await u.click(botao);
     await waitFor(() => expect(chamadas.some((c) => c.url.includes(`/v1/queue/${it.id}/decide`) && c.method === "POST" && c.auth === "Bearer tok-disp")).toBe(true));
@@ -169,7 +169,7 @@ describe("MobileShell: artifact grande em tela cheia", () => {
   async function comChip() {
     historico = [artifactGrande];
     const u = await abreChat();
-    const chip = await screen.findByTestId("artifact-chip");
+    const chip = await screen.findByTestId("artifact-cartao-miniatura");
     return { u, chip };
   }
 
@@ -202,7 +202,7 @@ describe("MobileShell: artifact grande em tela cheia", () => {
     const ws = wsChat()!;
     act(() => ws.open());
     act(() => ws.recv(JSON.stringify(artifactGrande)));
-    expect(await screen.findByTestId("artifact-chip")).toBeInTheDocument();
+    expect(await screen.findByTestId("artifact-cartao-miniatura")).toBeInTheDocument();
     expect(screen.queryByTestId("folha-artifact")).not.toBeInTheDocument();
   });
 });
@@ -215,20 +215,36 @@ describe("MobileShell: o aviso do push abre no cartão pendente", () => {
     history.replaceState(null, "", "/#fila");
     render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
     expect(await screen.findByTestId("chat-movel")).toBeInTheDocument();
-    const cartao = await screen.findByRole("button", { name: /^Permitir$/ });
+    const cartao = await screen.findByRole("button", { name: /^Permitir uma vez$/ });
     expect(cartao).toBeInTheDocument();
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" }));
     expect(location.hash).toBe("");
   });
 
-  it("#fila com pedido de sessão em terminal (ou sem pedido): cai na aba Fila", async () => {
+  it("#fila (aviso antigo) com pedido de sessão em terminal: abre a sessão e mostra o pedido na faixa", async () => {
     const it = pedido({ session_id: terminal.id, command: "docker compose up -d" });
     fila = [it];
     history.replaceState(null, "", "/#fila");
     render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
-    expect(await screen.findByTestId("item-fila")).toHaveTextContent("docker compose up -d");
+    expect(await screen.findByTestId("faixa-pedidos")).toHaveTextContent("docker compose up -d");
     expect(screen.queryByTestId("chat-movel")).not.toBeInTheDocument();
     expect(location.hash).toBe("");
+  });
+
+  it("#sessao=<id> (aviso novo) abre a sessão do link, não uma fila", async () => {
+    const it = pedido({ session_id: terminal.id, command: "docker compose up -d" });
+    fila = [it];
+    history.replaceState(null, "", `/#sessao=${terminal.id}`);
+    render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
+    expect(await screen.findByTestId("faixa-pedidos")).toHaveTextContent("docker compose up -d");
+    expect(location.hash).toBe("");
+  });
+
+  it("#sessao= com id que não existe: fica na lista de sessões", async () => {
+    history.replaceState(null, "", "/#sessao=0192f000-0000-7000-8000-00000000ffff");
+    render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
+    expect(await screen.findByRole("list", { name: "Sessões" })).toBeInTheDocument();
+    await waitFor(() => expect(location.hash).toBe(""));
   });
 
   it("#fila com vários pedidos: vai ao mais recente que está numa sessão em chat", async () => {
@@ -241,7 +257,7 @@ describe("MobileShell: o aviso do push abre no cartão pendente", () => {
     await screen.findByTestId("chat-movel");
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
     // a conversa tem os dois cartões pendentes: o foco vai ao último pendente (o mais embaixo) e o outro continua visível na lista
-    expect(await screen.findAllByRole("button", { name: /^Permitir$/ })).toHaveLength(2);
+    expect(await screen.findAllByRole("button", { name: /^Permitir uma vez$/ })).toHaveLength(2);
   });
 
   it("push com o app já aberto (hashchange): navega sem recarregar", async () => {
@@ -256,11 +272,11 @@ describe("MobileShell: o aviso do push abre no cartão pendente", () => {
     expect(await screen.findByTestId("chat-movel")).toBeInTheDocument();
   });
 
-  it("#esforcos abre a aba Esforços", async () => {
+  it("#esforcos (aviso antigo): sem aba Esforços, cai na lista de sessões", async () => {
     history.replaceState(null, "", "/#esforcos");
     render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Esforços/ })).toHaveAttribute("aria-current", "page"));
-    expect(location.hash).toBe("");
+    expect(await screen.findByRole("list", { name: "Sessões" })).toBeInTheDocument();
+    await waitFor(() => expect(location.hash).toBe(""));
   });
 
   it("sem hash do push o app abre na lista de sessões, como antes", async () => {

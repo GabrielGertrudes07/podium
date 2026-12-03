@@ -27,7 +27,7 @@ export function useSetup(cfg: DaemonConfig, ativo: boolean) {
   const ler = useCallback(
     async (opts: { keychain?: boolean; pasta?: string } = {}) => {
       if (emVoo.current) {
-        if (opts.keychain || opts.pasta) fila.current = { ...fila.current, ...opts };
+        fila.current = { ...fila.current, ...opts }; // pedido durante uma leitura em voo (ex.: conta recém-adicionada) roda logo depois
         return;
       }
       emVoo.current = true;

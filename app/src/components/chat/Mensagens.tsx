@@ -35,13 +35,57 @@ function duracao(ms: number): string {
   return `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
+/** Plano 172: "[Podium] …" é texto de sistema, não fala do dono: vira uma linha discreta (ícone + primeira frase) que expande para o texto completo. */
+export function resumoDoAviso(texto: string): string {
+  const sem = texto.replace(/^\s*\[Podium\]\s*/i, "").trim();
+  const primeira = sem.split(/\n/)[0] ?? "";
+  const frase = /^.*?[.!?](?=\s|$)/.exec(primeira)?.[0] ?? primeira;
+  return frase.length > 90 ? `${frase.slice(0, 89).trimEnd()}…` : frase;
+}
+
+/** Aviso que pede uma ação do dono (aprovação, decisão, erro): abre sozinho, nunca fica escondido. */
+export function avisoPedeAcao(texto: string): boolean {
+  return /precisa d[eo] (você|dono)|aguardando (o )?(dono|você|aprovação|decisão)|espera(ndo)? (você|o dono)|pede(m)? (a sua |sua )?(aprovação|decisão)|aprovação|\b(erro|falhou|falha)\b/i.test(texto);
+}
+
+function AvisoDoPodium({ e }: { e: Extract<Entrada, { tipo: "usuario" }> }) {
+  const [aberto, setAberto] = useState(() => avisoPedeAcao(e.texto));
+  const id = `aviso-${e.key}`;
+  return (
+    <div data-testid="aviso-podium" className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={aberto}
+        aria-controls={id}
+        onClick={() => setAberto((v) => !v)}
+        className="-ml-2 flex min-h-[44px] w-fit max-w-full items-center gap-1.5 rounded-full py-0.5 pl-2 pr-2 text-left text-[12.5px] text-muted-foreground hover:bg-superficie-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[28px]"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-3.5 w-3.5 flex-none opacity-70">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v5M12 16h.01" />
+        </svg>
+        <span className="min-w-0 truncate">{resumoDoAviso(e.texto) || "Aviso do Podium"}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn("h-3.5 w-3.5 flex-none opacity-55 transition-transform motion-reduce:transition-none", aberto && "rotate-90")}>
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
+      {aberto && (
+        <p id={id} className="mb-1 ml-0.5 whitespace-pre-wrap break-words rounded-xl bg-superficie-2 px-3 py-2 text-[12.5px] leading-[1.55] text-muted-foreground">
+          {e.texto}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Usuario({ e }: { e: Extract<Entrada, { tipo: "usuario" }> }) {
   const ampliaveis = useMemo<ImagemAmpliavel[]>(
     () => e.imagens.filter((i) => MIDIAS_OK.has(i.mediaType)).map((i, n) => ({ src: `data:${i.mediaType};base64,${i.data}`, alt: `Anexo ${n + 1}` })),
     [e.imagens],
   );
+  if (e.imagens.length === 0 && /^\s*\[Podium\]/i.test(e.texto)) return <AvisoDoPodium e={e} />;
   return (
-    <div data-testid="msg-usuario" className="flex flex-col items-end gap-1.5">
+    <div data-testid="msg-usuario" className="group/usuario flex flex-col items-end gap-1.5">
       {ampliaveis.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {ampliaveis.map((_, n) => (
@@ -49,8 +93,8 @@ function Usuario({ e }: { e: Extract<Entrada, { tipo: "usuario" }> }) {
           ))}
         </div>
       )}
-      {e.texto && <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-[15px] py-2.5 text-[14px] leading-[1.55]">{e.texto}</div>}
-      <span className="text-[11px] text-muted-foreground">{hora(e.ts)}</span>
+      {e.texto && <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[20px] bg-superficie-3 px-[16px] py-2.5 text-[16px] leading-[1.6]">{e.texto}</div>}
+      <span className="text-[11px] text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/usuario:opacity-100">{hora(e.ts)}</span>
     </div>
   );
 }
@@ -58,7 +102,7 @@ function Usuario({ e }: { e: Extract<Entrada, { tipo: "usuario" }> }) {
 /** Plano 88 (H): "Pensando…" com brilho deslizando no texto e o ícone do agente; some sozinho quando chega texto ou o turno acaba. */
 function Pensando({ agent }: { agent: Agent }) {
   return (
-    <div data-testid="pensando" role="status" className="flex items-center gap-2.5 text-[14px] text-muted-foreground">
+    <div data-testid="pensando" role="status" className="flex items-center gap-2.5 text-[15px] text-muted-foreground">
       <span className="flex-none"><AgentIcon agent={agent} className="h-4 w-4" /></span>
       <span className="cx-pensando">Pensando…</span>
     </div>
@@ -67,18 +111,17 @@ function Pensando({ agent }: { agent: Agent }) {
 
 function Fim({ e }: { e: Extract<Entrada, { tipo: "fim" }> }) {
   const f = e.fim;
-  // Plano 87: o rodapé é só deste turno (novo/cache/saída); plano 86: o US$ vai à parte, em verde fraco.
+  // Plano 87: o rodapé é só deste turno (novo/cache/saída); plano 86: o US$ vai à parte, em cinza como o resto da linha (plano 287).
   const partes = [f.interrupted ? "Interrompido" : f.ok ? "" : "Terminou com erro", f.duration_ms ? duracao(f.duration_ms) : "", ...rotuloUsoDoTurno({ ...f, cost_usd: 0 })].filter(Boolean);
   const custo = rotuloCustoDoTurno(f.cost_usd);
   if (partes.length === 0 && !custo) return null;
   return (
-    <p data-testid="fim-do-turno" className={cn("text-[11.5px]", f.ok ? "text-muted-foreground" : "text-wait-text")} title="Só este turno (prompt + resposta), prévia equivalente API. O total da sessão fica na aba Custo.">
+    <p data-testid="fim-do-turno" className={cn("text-[11.5px]", !f.ok && !f.interrupted ? "text-err" : "text-muted-foreground")} title="Só este turno (prompt + resposta), prévia equivalente API. O total da sessão fica na aba Custo.">
       {partes.join(" · ")}
       {custo && (
         <>
           {partes.length > 0 && " · "}
-          {/* Plano 86 (H): o US$ em verde fraco (token run-suave, AA no claro e no escuro) */}
-          <span data-testid="fim-custo" className="text-run-suave">{custo}</span>
+          <span data-testid="fim-custo">{custo}</span>
         </>
       )}
     </p>
@@ -119,7 +162,7 @@ function ItemDaLista({ e, acoes, primeiraDoArtifact, ctx }: { e: Entrada; acoes:
             <AgentIcon agent={ctx.agent} className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div data-testid="msg-assistente" data-streaming={e.streaming ? "true" : "false"} className="text-[15px] leading-[1.68]">
+            <div data-testid="msg-assistente" data-streaming={e.streaming ? "true" : "false"} className="text-[16.5px] leading-[1.7]">
               <Markdown texto={e.texto} streaming={e.streaming} />
               {e.streaming && <span aria-hidden="true" className="cx-cursor" />}
             </div>
@@ -130,7 +173,7 @@ function ItemDaLista({ e, acoes, primeiraDoArtifact, ctx }: { e: Entrada; acoes:
         </div>
       );
     case "pensou":
-      return <p data-testid="pensou" title={e.tokens ? `~${formatTokens(e.tokens)} tokens de raciocínio` : undefined} className="text-[13px] text-muted-foreground">{rotuloPensou(e.tokens)}</p>;
+      return <p data-testid="pensou" title={e.tokens ? `~${formatTokens(e.tokens)} tokens de raciocínio` : undefined} className="text-[14px] text-muted-foreground">{rotuloPensou(e.tokens)}</p>;
     case "ask":
       return <Ask e={e} acoes={acoes} />;
     case "compactou":
@@ -177,9 +220,37 @@ interface Props {
   rodape?: ReactNode;
   /** Plano 41: itens da fila desta sessão (pendentes e decididos conhecidos): a linha da ferramenta que fez o pedido mostra o estado dele. */
   pedidos?: QueueItem[];
+  /** Plano 199: entra no começo do log, ANTES de tudo (o histórico das sessões anteriores, com o divisor "Trocou de sessão"). */
+  topo?: ReactNode;
 }
 
-export function Mensagens({ estado, acoes, temMais, carregandoMais, onCarregarMais, vazio, irAoPendente = false, agent = "claude", sessaoId = "", onTentarDeNovo, enviarPara, rodape, pedidos }: Props) {
+/**
+ * Plano 199: a conversa de uma sessão anterior, só para ler. Mesmos cartões do chat, sem nenhuma ação: pedido de decisão ainda aberto
+ * naquela época não aparece (não há o que decidir ali) e nada daqui volta ao agente.
+ */
+export function ListaSomenteLeitura({ entradas, agent = "claude", sessaoId }: { entradas: Entrada[]; agent?: Agent; sessaoId: string }) {
+  const visiveis = useMemo(() => entradas.filter((e) => !(e.tipo === "ask" && !e.resolvido)), [entradas]);
+  const blocos = useMemo(() => agrupar(visiveis), [visiveis]);
+  const corrigidas = useMemo(() => ferramentasCorrigidas(visiveis), [visiveis]);
+  const primeiraDe = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of visiveis) if (e.tipo === "artifact" && !m.has(e.artifact.id)) m.set(e.artifact.id, e.key);
+    return m;
+  }, [visiveis]);
+  const acoes = useMemo<AcoesAsk>(() => ({ decidir: () => Promise.reject(new Error("histórico somente leitura")) }), []);
+  const ctx: ContextoResposta = { agent, sessaoId, rodando: false };
+  return (
+    <>
+      {blocos.map((b) => (
+        <div key={b.tipo === "entrada" ? b.entrada.key : b.key} className="cx-item">
+          {b.tipo === "entrada" ? <ItemDaLista e={b.entrada} acoes={acoes} primeiraDoArtifact={b.entrada.tipo === "artifact" ? primeiraDe.get(b.entrada.artifact.id) === b.entrada.key : undefined} ctx={ctx} /> : b.tipo === "ferramentas" ? <GrupoDeFerramentas bloco={b} corrigidas={corrigidas} agent={agent} /> : null}
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function Mensagens({ estado, acoes, temMais, carregandoMais, onCarregarMais, vazio, irAoPendente = false, agent = "claude", sessaoId = "", onTentarDeNovo, enviarPara, rodape, pedidos, topo }: Props) {
   const rolagem = useRef<HTMLDivElement>(null);
   const noFim = useRef(true);
   const [novas, setNovas] = useState(false);
@@ -317,7 +388,8 @@ export function Mensagens({ estado, acoes, temMais, carregandoMais, onCarregarMa
   return (
     <div className="relative min-h-[120px] flex-1">
       <div ref={rolagem} onScroll={aoRolar} onWheel={aoRoda} onKeyDown={aoTeclar} onTouchStart={soltarFoco} onPointerDown={soltarFoco} data-testid="chat-rolagem" className="h-full overflow-y-auto" role="log" aria-live="polite" aria-label="Conversa">
-        <div className="mx-auto flex max-w-[720px] flex-col gap-3.5 px-5 pb-4 pt-6 md:px-7">
+        <div className="mx-auto flex max-w-[800px] flex-col gap-3 px-5 pb-3 pt-4 md:px-7">
+          {topo}
           {temMais && (
             <button type="button" onClick={onCarregarMais} disabled={carregandoMais} className="mx-auto min-h-[44px] rounded-full border border-border px-4 text-[12.5px] text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">
               {carregandoMais ? "Carregando…" : "Carregar mensagens anteriores"}
@@ -326,7 +398,7 @@ export function Mensagens({ estado, acoes, temMais, carregandoMais, onCarregarMa
           {estado.entradas.length === 0 && vazio && <p className="py-10 text-center text-[13px] text-muted-foreground">{vazio}</p>}
           {blocos.map((b) => (
             <div key={b.tipo === "entrada" ? b.entrada.key : b.key} className="cx-item" data-pendente={b.tipo === "entrada" && b.entrada.tipo === "ask" && !b.entrada.resolvido ? "true" : undefined}>
-              {b.tipo === "entrada" ? <ItemDaLista e={b.entrada} acoes={acoes} primeiraDoArtifact={b.entrada.tipo === "artifact" ? primeiraDe.get(b.entrada.artifact.id) === b.entrada.key : undefined} ctx={ctx} /> : b.tipo === "ferramentas" ? <GrupoDeFerramentas bloco={b} corrigidas={corrigidas} pedidos={pedidos} /> : null}
+              {b.tipo === "entrada" ? <ItemDaLista e={b.entrada} acoes={acoes} primeiraDoArtifact={b.entrada.tipo === "artifact" ? primeiraDe.get(b.entrada.artifact.id) === b.entrada.key : undefined} ctx={ctx} /> : b.tipo === "ferramentas" ? <GrupoDeFerramentas bloco={b} corrigidas={corrigidas} pedidos={pedidos} agent={agent} /> : null}
             </div>
           ))}
           {pensandoAgora(estado) && <Pensando agent={agent} />}
@@ -338,7 +410,7 @@ export function Mensagens({ estado, acoes, temMais, carregandoMais, onCarregarMa
           type="button"
           data-testid="chat-novas"
           onClick={irAoFim}
-          className="absolute bottom-3 left-1/2 min-h-[44px] -translate-x-1/2 rounded-full bg-primary px-4 text-[12.5px] font-medium text-primary-foreground shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]"
+          className="absolute bottom-3 left-1/2 min-h-[44px] -translate-x-1/2 rounded-full bg-superficie-3 px-3 text-[12px] text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[28px]"
         >
           ↓ novas
         </button>

@@ -1,7 +1,7 @@
 // Cartão do esforço no chat da orquestradora (plano 67C, fluxo do 59B): o plano/corte para aprovar aparece na conversa com o
 // MESMO cartão da tela Esforços (a decisão é a mesma rota, com `version` e confirmação crítica). Decidido vira uma linha.
 import type { Esforco } from "@contrato/types";
-import { Aprovacao } from "@/components/EsforcosView";
+import { Aprovacao } from "@/components/AprovacaoEsforco";
 import { precisaDoDono } from "@/lib/esforco";
 import { Api, type DaemonConfig } from "@/lib/api";
 import { useMemo } from "react";

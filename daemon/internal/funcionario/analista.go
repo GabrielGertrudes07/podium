@@ -97,6 +97,7 @@ type saidaClaude struct {
 	// PermissionDenials: o que o claude recusou por permissão (o leitor tentou ler fora das pastas permitidas, por exemplo).
 	PermissionDenials []struct {
 		ToolName  string          `json:"tool_name"`
+		ToolUseID string          `json:"tool_use_id"`
 		ToolInput json.RawMessage `json:"tool_input"`
 	} `json:"permission_denials"`
 	UsageRaw struct {
@@ -147,7 +148,7 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 	// Cessão de cota (D6): a cota é do dono. Conta acima de 80% → não roda, sem custo e sem contar falha.
 	if s.o.CotaAcima80 != nil {
 		if acima, porque := s.o.CotaAcima80(f.Conta); acima {
-			return resultado{estado: ExecPuladaCota, classe: "cota", motivo: porque + ": o funcionário só usa a sobra, tenta no próximo horário"}
+			return resultado{estado: ExecPuladaCota, classe: "cota", motivo: porque + ": o agente só usa a sobra, tenta no próximo horário"}
 		}
 	}
 	precoIn, precoOut, ok := s.precoModelo(f.Modelo)
@@ -169,6 +170,7 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 	coleta := r.coleta
 	cursorAtual, _, _ := s.Estado(ctx, f.ID)
 	prompt := montarPrompt(f, s.cadernoParaPrompt(ctx, f.ID), cursorAtual, coleta)
+	prompt += s.blocoEvento(ctx, e) // plano 156: payload do webhook/encadeamento, marcado como dado externo
 
 	teto := f.TetoExecucaoUSD
 	if teto <= 0 {
@@ -218,8 +220,18 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 	}
 	sessao := novoUUID()
 	args := append([]string{"-p", "--model", f.Modelo}, ferramentas...)
+	// Plano 139: só o leitor tem ferramentas, então só ele roda em stream-json (um evento por linha; no -p exige --verbose) para dar um passo
+	// por chamada. O analista segue em json: sem ferramentas não há passos e o parse não muda.
+	usaStream := f.Tipo == TipoLeitor
+	formato := "json"
+	if usaStream {
+		formato = "stream-json"
+	}
 	args = append(args, "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "local",
-		"--system-prompt", sistema, "--output-format", "json", "--max-budget-usd", strconv.FormatFloat(teto, 'f', 4, 64), "--session-id", sessao)
+		"--system-prompt", sistema, "--output-format", formato, "--max-budget-usd", strconv.FormatFloat(teto, 'f', 4, 64), "--session-id", sessao)
+	if usaStream {
+		args = append(args, "--verbose")
+	}
 	if f.Esforco != "" {
 		args = append(args, "--effort", f.Esforco)
 	}
@@ -233,7 +245,11 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	out, errb := &limitado{max: 1 << 20}, &limitado{max: 4 << 10}
+	capt := &capturaStream{agora: time.Now}
 	cmd.Stdout, cmd.Stderr = out, errb
+	if usaStream {
+		cmd.Stdout = capt
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
@@ -265,30 +281,40 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 		}
 	}
 	killGrupo(pid, syscall.SIGKILL)
+	var sc saidaClaude
+	var passos []Passo
+	jsonOK := false
+	if usaStream {
+		an := analisarStream(capt.linhas(), time.Now(), precoIn, precoOut, teto)
+		sc, jsonOK, passos = an.sc, an.temResultado, an.passos
+		if an.aviso != "" {
+			fmt.Fprintf(os.Stderr, "funcionario: execução %s: %s\n", e.ID, an.aviso)
+		}
+	} else {
+		jsonOK = json.Unmarshal(out.buf.Bytes(), &sc) == nil && resultadoValido(sc)
+	}
 	switch morte {
 	case ExecPrazoEstourado:
 		// Custo conservador: o stream não chegou ao fim, então vale o teto da execução (o --max-budget-usd é o máximo que o claude gasta).
-		return resultado{estado: ExecPrazoEstourado, classe: "prazo", sessao: sessao, custo: teto, conta: f.Conta, motivo: fmt.Sprintf("o analista passou do prazo de %d s e foi encerrado", f.PrazoS)}
+		return resultado{estado: ExecPrazoEstourado, classe: "prazo", sessao: sessao, custo: teto, conta: f.Conta, passos: passos, motivo: fmt.Sprintf("o analista passou do prazo de %d s e foi encerrado", f.PrazoS)}
 	case ExecInterrompida:
-		return resultado{estado: ExecInterrompida, classe: "reinicio", sessao: sessao, custo: teto, conta: f.Conta, motivo: "o daemon parou durante a execução"}
+		return resultado{estado: ExecInterrompida, classe: "reinicio", sessao: sessao, custo: teto, conta: f.Conta, passos: passos, motivo: "o daemon parou durante a execução"}
 	}
 
-	var sc saidaClaude
-	jsonOK := json.Unmarshal(out.buf.Bytes(), &sc) == nil && (sc.Subtype != "" || sc.Result != "" || sc.IsError)
 	var ee *exec.ExitError
 	if !jsonOK {
 		dica := strings.TrimSpace(mascarar(cortarBytes(errb.buf.String(), 500)))
 		if err != nil && !errors.As(err, &ee) && !errors.Is(err, exec.ErrWaitDelay) {
-			return resultado{estado: ExecFalhouDef, classe: "inicio", sessao: sessao, custo: teto, conta: f.Conta, motivo: "falha ao esperar o claude: " + err.Error()}
+			return resultado{estado: ExecFalhouDef, classe: "inicio", sessao: sessao, custo: teto, conta: f.Conta, passos: passos, motivo: "falha ao esperar o claude: " + err.Error()}
 		}
-		return resultado{estado: ExecFalhouTemp, classe: "temporaria", sessao: sessao, custo: teto, conta: f.Conta, motivo: comDica("o claude não devolveu JSON", dica)}
+		return resultado{estado: ExecFalhouTemp, classe: "temporaria", sessao: sessao, custo: teto, conta: f.Conta, passos: passos, motivo: comDica("o claude não devolveu JSON", dica)}
 	}
 	// O claude rodou: sem custo real no resultado, a reserva (teto da execução) fica como custo conservador, nunca 0.
 	custo := sc.TotalCostUSD
 	if custo <= 0 {
 		custo = teto
 	}
-	base := resultado{sessao: sessao, custo: custo, tokensIn: sc.UsageRaw.In + sc.UsageRaw.CacheCriacao + sc.UsageRaw.CacheLeitura, tokensOut: sc.UsageRaw.Out, conta: f.Conta}
+	base := resultado{passos: passos, sessao: sessao, custo: custo, tokensIn: sc.UsageRaw.In + sc.UsageRaw.CacheCriacao + sc.UsageRaw.CacheLeitura, tokensOut: sc.UsageRaw.Out, conta: f.Conta}
 	if sc.SessionID != "" {
 		base.sessao = sc.SessionID
 	}
@@ -308,7 +334,7 @@ func (s *Service) executarAnalista(ctx context.Context, f Funcionario, e Execuca
 		}
 		switch {
 		case status == 401 || strings.Contains(res, "not logged in") || strings.Contains(res, "/login"):
-			return com(ExecFalhouDef, "conta_sem_login", "conta sem login: entre de novo na conta "+nomeConta(f.Conta)+" e reative o funcionário")
+			return com(ExecFalhouDef, "conta_sem_login", "conta sem login: entre de novo na conta "+nomeConta(f.Conta)+" e reative o agente")
 		case status == 429 || status >= 500:
 			return com(ExecFalhouTemp, "temporaria", fmt.Sprintf("o provedor respondeu %d: tenta de novo no próximo horário", status))
 		}

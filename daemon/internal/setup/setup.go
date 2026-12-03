@@ -32,6 +32,12 @@ type Contas interface {
 	KeychainProbe(ctx context.Context, id string) (estado string, ok bool)
 }
 
+// Detector é opcional em Contas: lista as contas já logadas neste Mac (pastas padrão, CLAUDE_CONFIG_DIR, CODEX_HOME).
+// Só leitura; o cadastro é sempre um clique do usuário.
+type Detector interface {
+	Suggestions(ctx context.Context) []api.AccountSuggestion
+}
+
 // Diagnostico monta o relatório. Campos zerados usam o padrão.
 type Diagnostico struct {
 	Contas  Contas
@@ -109,6 +115,7 @@ func (d *Diagnostico) Executar(ctx context.Context, o Opcoes) api.SetupReport {
 		claude, codex, git, gh, ghLogin, launch, pasta api.SetupItem
 		conta                                          api.SetupItem
 		accounts                                       []api.Account
+		achadas                                        []api.AccountSuggestion
 	)
 	run := func(f func()) {
 		wg.Add(1)
@@ -121,8 +128,12 @@ func (d *Diagnostico) Executar(ctx context.Context, o Opcoes) api.SetupReport {
 	run(func() { launch = d.launchAgent(ctx) })
 	run(func() { pasta = d.pasta(o.Pasta) })
 	run(func() { accounts = d.Contas.Quick(ctx) })
+	if det, ok := d.Contas.(Detector); ok {
+		run(func() { achadas = det.Suggestions(ctx) })
+	}
 	wg.Wait()
 	conta = contaItem(accounts, claude.Estado == api.SetupOK, codex.Estado == api.SetupOK)
+	conta = comDetectadas(conta, achadas, claude.Estado == api.SetupOK, codex.Estado == api.SetupOK)
 
 	// segunda fase: Keychain por conta Claude, só sob demanda
 	var keys []api.SetupItem
@@ -240,6 +251,28 @@ func contaItem(accounts []api.Account, temClaude, temCodex bool) api.SetupItem {
 	default:
 		it.Estado = api.SetupFalta
 		it.Mensagem = "Há conta cadastrada, mas sem login. Na aba Contas, use “Fazer login”."
+	}
+	return it
+}
+
+// comDetectadas anexa ao item "conta" (quando não está ok) as contas logadas e ainda não cadastradas de um provedor cujo
+// agente está instalado (sem nenhum agente instalado vale qualquer uma).
+func comDetectadas(it api.SetupItem, achadas []api.AccountSuggestion, temClaude, temCodex bool) api.SetupItem {
+	if it.Estado == api.SetupOK {
+		return it
+	}
+	for _, s := range achadas {
+		if s.Registered || s.Login != api.LoginOK {
+			continue
+		}
+		codex := s.Provider == api.ProviderOpenAI
+		if (temClaude || temCodex) && ((codex && !temCodex) || (!codex && !temClaude)) {
+			continue
+		}
+		it.Sugestoes = append(it.Sugestoes, s)
+	}
+	if len(it.Sugestoes) > 0 {
+		it.Mensagem = "Conta já logada detectada neste Mac. Use-a com um clique, sem copiar credenciais."
 	}
 	return it
 }

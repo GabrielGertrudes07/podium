@@ -93,7 +93,7 @@ export function PerfilDialog({ contas, onClose, carregar = arquivoParaFoto, expo
         <p className="py-6 text-center text-muted-foreground">Cadastre uma conta na aba Contas para criar um perfil.</p>
       ) : (
         <div className="flex flex-col gap-4 sm:flex-row">
-          <div role="radiogroup" aria-label="Conta do perfil" className="flex flex-row gap-1 overflow-x-auto sm:w-[170px] sm:flex-none sm:flex-col">
+          <div role="radiogroup" aria-label="Conta do perfil" className="flex flex-row flex-wrap gap-1 sm:w-[170px] sm:flex-none sm:flex-col sm:flex-nowrap">
             {contas.map((c) => {
               const on = c.id === contaId;
               const p = perfilDe(perfis, c.id);

@@ -90,7 +90,7 @@ func dentro(pai, p string) bool {
 func (s *Service) validarLeitor(n *Novo) error {
 	perfil := strings.ToLower(strings.TrimSpace(n.PerfilLeitura))
 	if strings.Contains(perfil, "web") && strings.Contains(perfil, "local") {
-		return inv("o leitor não pode ter web e local juntos: com leitura local e busca na web no mesmo funcionário, um texto lido localmente poderia mandar o modelo buscar uma URL com dado sensível (exfiltração). Crie dois funcionários, ou use um script de coleta para trazer o dado local")
+		return inv("o leitor não pode ter web e local juntos: com leitura local e busca na web no mesmo agente, um texto lido localmente poderia mandar o modelo buscar uma URL com dado sensível (exfiltração). Crie dois agentes, ou use um script de coleta para trazer o dado local")
 	}
 	if perfil != PerfilWeb && perfil != PerfilLocal {
 		return inv("o leitor precisa de perfil_leitura: web ou local")
@@ -126,10 +126,10 @@ func (s *Service) validarLeitor(n *Novo) error {
 		}
 	}
 	if perfil == PerfilWeb && strings.TrimSpace(n.ComandoColeta) != "" {
-		return inv("o leitor web não aceita comando_coleta: o script traria dado local para o mesmo claude que tem busca na web, e um texto lido poderia mandar o modelo buscar uma URL com esse dado (exfiltração). Use um funcionário analista, ou o leitor local")
+		return inv("o leitor web não aceita comando_coleta: o script traria dado local para o mesmo claude que tem busca na web, e um texto lido poderia mandar o modelo buscar uma URL com esse dado (exfiltração). Use um agente analista, ou o leitor local")
 	}
 	if strings.TrimSpace(n.ComandoColeta) != "" && !strings.HasPrefix(n.Pasta, "/") {
-		return inv("a pasta do funcionário precisa ser um caminho absoluto")
+		return inv("a pasta do agente precisa ser um caminho absoluto")
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (s *Service) argsFerramentasLeitor(f Funcionario) (args []string, cwd strin
 	for _, p := range f.PastasLeitura {
 		args = append(args, "--add-dir", p)
 	}
-	return args, "" // plano 72b: roda na pasta própria do funcionário; as pastas do dono entram só por --add-dir
+	return args, "" // plano 72b: roda na pasta própria do agente; as pastas do dono entram só por --add-dir
 }
 
 // ArgsConversa devolve os argumentos de ferramentas da conversa da sessão (nil = perfil somente leitura padrão do plano 69).

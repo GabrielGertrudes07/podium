@@ -34,6 +34,14 @@
   --color-done: hsl(var(--done));
   --color-err: hsl(var(--err));
   --color-idle: hsl(var(--idle));
+  --color-aviso: hsl(var(--aviso));
+  --color-aviso-borda: hsl(var(--aviso-borda));
+  --color-aviso-texto: hsl(var(--aviso-texto));
+  --color-controle: hsl(var(--controle));
+  --color-superficie-0: hsl(var(--superficie-0));
+  --color-superficie-1: hsl(var(--superficie-1));
+  --color-superficie-2: hsl(var(--superficie-2));
+  --color-superficie-3: hsl(var(--superficie-3));
 }
 
 html,
@@ -59,6 +67,19 @@ button {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
+}
+/* Rolagem horizontal visível (plano 173): scrollbar-color força a barra clássica, não a overlay do macOS que some. */
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.55) transparent;
+}
+/* Lista vertical: nunca cria rolagem horizontal (o conteúdo quebra linha em vez de empurrar a largura). */
+.scroll-y {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
 }
 .scroll {
   overflow: auto;
@@ -183,8 +204,10 @@ button {
     transform: rotate(360deg);
   }
 }
+/* Plano 245: pulso finito (3 ciclos ao entrar em "ativa"); depois o ponto fica estático com anel, para a GPU dormir. */
 .pulse {
-  animation: podium-pulse 2.4s ease-in-out infinite;
+  animation: podium-pulse 2.4s ease-in-out 3;
+  box-shadow: 0 0 0 2px hsl(var(--run) / 0.28);
 }
 .anim-entra {
   animation: podium-entra var(--dur-lenta) var(--ease-podium) both;
@@ -340,7 +363,7 @@ button {
 .cx-md :not(pre) > code { padding: 0.1em 0.4em; border-radius: 6px; background: hsl(var(--muted)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; overflow-wrap: anywhere; }
 .cx-md a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
 .cx-md img { max-width: 100%; height: auto; border-radius: 12px; }
-.cx-tabela-wrap { margin: 0.8em 0; overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: 14px; }
+.cx-tabela-wrap { margin: 0.8em 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / 0.55) transparent; border: 1px solid hsl(var(--border)); border-radius: 14px; }
 .cx-md table { width: 100%; border-collapse: collapse; font-size: 0.93em; }
 .cx-md th, .cx-md td { padding: 0.4em 0.8em; text-align: left; border-bottom: 1px solid hsl(var(--border)); }
 .cx-md tr:last-child td { border-bottom: 0; }

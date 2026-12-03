@@ -9,7 +9,7 @@ import { indexSessions } from "@/lib/sessions";
 import { QueueView } from "./QueueView";
 import { expectLimitesDoModal } from "@/test/modal";
 
-const sessao = sess({ title: "Projeto exemplo" });
+const sessao = sess({ title: "Kaizen" });
 const sessoes = indexSessions([sessao]);
 
 function monta(itens: QueueItem[], extra: Partial<Parameters<typeof QueueView>[0]> = {}, fila?: FilaEstado) {
@@ -41,7 +41,7 @@ describe("QueueView: o que aparece", () => {
     expect(screen.getByLabelText("Prévia do efeito")).toHaveTextContent("apagaria 2 pastas");
     const risco = screen.getByText("Risco alto");
     expect(risco.parentElement).toHaveTextContent("⬣"); // ícone junto do texto: não é só cor
-    expect(screen.getByText("Projeto exemplo")).toBeInTheDocument();
+    expect(screen.getByText("Kaizen")).toBeInTheDocument();
   });
 
   it("o comando é texto, nunca HTML: <img onerror> aparece escrito e não vira elemento", () => {
@@ -79,7 +79,7 @@ describe("QueueView: o que aparece", () => {
 
   it("plano 67C: pergunta de sessão em chat leva à conversa, não ao terminal; plano de chat oferece abrir a conversa para ajustar", async () => {
     const u = userEvent.setup();
-    const emChat = indexSessions([sess({ id: sessao.id, title: "Projeto exemplo", mode: "chat" })]);
+    const emChat = indexSessions([sess({ id: sessao.id, title: "Kaizen", mode: "chat" })]);
     const q = p("baixo", "Qual banco usar?", { kind: "pergunta" });
     const { onOpenSession } = monta([q, p("baixo", "plano", { kind: "plano", id: "plano-1" })], { sessions: emChat });
     expect(screen.queryByText(/Responda no terminal/)).not.toBeInTheDocument();
@@ -205,7 +205,7 @@ describe("QueueView: LOTE", () => {
     const u = userEvent.setup();
     const [a, b, c] = [p("baixo", "ls"), p("medio", "touch x"), p("baixo", "pwd")];
     const { decide, onDecided } = monta([a, b, c]);
-    const caixas = screen.getAllByRole("checkbox", { name: "Selecionar pedido de Projeto exemplo" });
+    const caixas = screen.getAllByRole("checkbox", { name: "Selecionar pedido de Kaizen" });
     await u.click(caixas[0]!);
     await u.click(caixas[1]!);
     await u.click(screen.getByRole("button", { name: "Aprovar selecionados (2)" }));
@@ -295,9 +295,9 @@ describe("QueueView: animações (plano 25, item E)", () => {
     const a = p("baixo", "ls");
     const b = p("baixo", "pwd");
     const { rerender } = render(<QueueView {...props([a])} />);
-    expect(screen.getAllByRole("listitem", { name: /Projeto exemplo/ })[0].className).not.toContain("anim-destaque");
+    expect(screen.getAllByRole("listitem", { name: /Kaizen/ })[0].className).not.toContain("anim-destaque");
     rerender(<QueueView {...props([a, b])} />);
-    const itens = screen.getAllByRole("listitem", { name: /Projeto exemplo/ });
+    const itens = screen.getAllByRole("listitem", { name: /Kaizen/ });
     expect(itens[1].className).toContain("anim-destaque");
   });
 
@@ -343,7 +343,7 @@ describe("QueueView: pedido para virar orquestradora (plano 71)", () => {
     const cartao = screen.getByTestId("cartao-virar-orquestradora");
     expect(within(cartao).getByTestId("motivo-virar")).toHaveTextContent("O pedido tem duas frentes: relatório e login <b>x</b>");
     expect(document.querySelector("b")).toBeNull();
-    expect(cartao).toHaveTextContent("Projeto exemplo quer virar orquestradora");
+    expect(cartao).toHaveTextContent("Kaizen quer virar orquestradora");
     expect(cartao).toHaveTextContent("Orquestradora é a sessão que planeja o trabalho e o reparte");
     expect(within(cartao).getByRole("button", { name: "Virar orquestradora" })).toBeEnabled();
     expect(within(cartao).getByRole("button", { name: "Continuar aqui" })).toBeEnabled();

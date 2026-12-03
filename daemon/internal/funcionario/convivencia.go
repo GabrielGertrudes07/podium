@@ -20,6 +20,7 @@ var kindAviso = map[string]push.Kind{
 	AvisoFalhou:   push.FuncionarioFalhou,
 	AvisoPausado:  push.FuncionarioPausado,
 	AvisoNaoRodou: push.FuncionarioNaoRodou,
+	AvisoAprovar:  push.FuncionarioAprovar,
 }
 
 // AvisarPush devolve o Options.Avisar real: só o Kind e a chave do evento (a execução) chegam ao push; nome, texto e erro ficam no app.
@@ -27,7 +28,11 @@ var kindAviso = map[string]push.Kind{
 func AvisarPush(notify func(k push.Kind, chave string)) func(context.Context, Aviso) error {
 	return func(_ context.Context, a Aviso) error {
 		if k, ok := kindAviso[a.Tipo]; ok && notify != nil {
-			notify(k, "func-"+a.Tipo+"-"+a.ExecucaoID)
+			chave := a.ExecucaoID
+			if a.AprovacaoID != "" { // o pedido de aprovação é a chave (o de retomada nem tem execução)
+				chave = a.AprovacaoID
+			}
+			notify(k, "func-"+a.Tipo+"-"+chave)
 		}
 		return nil
 	}
@@ -52,7 +57,7 @@ func (s *Service) OcupantesReinicio(context.Context) (int, string) {
 	if n == 0 {
 		return 0, ""
 	}
-	return n, "funcionário rodando"
+	return n, "agente rodando"
 }
 
 // Saude calcula o bloco de saúde. Erro de leitura devolve o que conseguiu (zeros nos demais).

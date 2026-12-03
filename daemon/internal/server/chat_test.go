@@ -156,3 +156,23 @@ func TestPatchSessaoValidaOCorpo(t *testing.T) {
 		t.Errorf("sessão inexistente: %d %s", code, b)
 	}
 }
+
+// Plano 199: GET /anteriores é só leitura. Sessão que não continua nenhuma devolve a lista vazia (nunca null); inexistente é 404;
+// e a conversa de sessão encerrada que não é chat segue 409 (o caminho de leitura do arquivo só vale para chat).
+func TestAnterioresDaSessaoSemTrocaVemVaziaE404SeNaoExiste(t *testing.T) {
+	e := setup(t, "cat")
+	s := e.create()
+	code, _, b := e.do("GET", "/v1/sessions/"+s.ID+"/anteriores", "")
+	if code != http.StatusOK || !strings.Contains(string(b), `"items":[]`) {
+		t.Errorf("sem troca: %d %s", code, b)
+	}
+	if code, _, b := e.do("GET", "/v1/sessions/nao-existe/anteriores", ""); code != http.StatusNotFound {
+		t.Errorf("inexistente: %d %s", code, b)
+	}
+	if code, _, b := e.do("DELETE", "/v1/sessions/"+s.ID, ""); code != http.StatusNoContent && code != http.StatusOK {
+		t.Fatalf("encerrar: %d %s", code, b)
+	}
+	if code, _, b := e.do("GET", "/v1/sessions/"+s.ID+"/conversation", ""); code != http.StatusConflict {
+		t.Errorf("conversa de encerrada sem chat: %d %s", code, b)
+	}
+}

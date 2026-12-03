@@ -30,7 +30,7 @@ function freePort(): Promise<number> {
 
 async function startDaemon() {
   daemon = spawn(bin, ["--fake"], {
-    env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp },
+    env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_FAKE_SAI_COM_PAI: "1" },
     stdio: "ignore",
   });
   for (let i = 0; i < 50; i++) {
@@ -124,6 +124,8 @@ test("plano 16, item F: sem campo de busca; com a coluna em 280 px, o filtro de 
   await expect(page.getByRole("searchbox", { name: "Buscar sessão" })).toHaveCount(0);
   await aside.evaluate((e) => e.style.setProperty("--col-esq", "280px"));
   try {
+    // plano 172: o filtro de conta fica recolhido atrás do botão de filtros da lista
+    await page.getByRole("button", { name: "Filtros da lista" }).click();
     const m = await page.getByTestId("filtros").evaluate((bloco) => {
       const f = Array.from(bloco.children).map((c) => c.getBoundingClientRect());
       return {
@@ -315,14 +317,14 @@ test("plano 14, item A: arrastar a divisória muda a largura, recarregar o app m
   const largura = async () => Number(await alca.getAttribute("aria-valuenow"));
   const lateral = () => page.getByRole("complementary", { name: "Sessões" }).evaluate((e) => Math.round(e.getBoundingClientRect().width));
   await alca.dblclick(); // começa do padrão
-  expect(await largura()).toBe(280);
+  expect(await largura()).toBe(320);
   const box = (await alca.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  expect(await largura()).toBe(340);
-  expect(await lateral()).toBe(340);
+  expect(await largura()).toBe(380);
+  expect(await lateral()).toBe(380);
   // direita também arrasta, para o lado oposto
   const dir = page.getByRole("separator", { name: "Largura da coluna Executoras" });
   const caixaDir = (await dir.boundingBox())!;
@@ -330,22 +332,22 @@ test("plano 14, item A: arrastar a divisória muda a largura, recarregar o app m
   await page.mouse.down();
   await page.mouse.move(caixaDir.x + caixaDir.width / 2 - 40, caixaDir.y + caixaDir.height / 2, { steps: 4 });
   await page.mouse.up();
-  expect(Number(await dir.getAttribute("aria-valuenow"))).toBe(320);
+  expect(Number(await dir.getAttribute("aria-valuenow"))).toBe(340);
   // sem rolagem horizontal da página
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   // fechar e abrir: a largura volta como estava
   await page.reload();
-  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "340");
-  await expect(page.getByRole("separator", { name: "Largura da coluna Executoras" })).toHaveAttribute("aria-valuenow", "320");
-  expect(await lateral()).toBe(340);
+  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "380");
+  await expect(page.getByRole("separator", { name: "Largura da coluna Executoras" })).toHaveAttribute("aria-valuenow", "340");
+  expect(await lateral()).toBe(380);
   // por teclado e duplo clique
   await page.getByRole("separator", { name: "Largura da coluna Sessões" }).focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "324");
+  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "364");
   await page.getByRole("separator", { name: "Largura da coluna Sessões" }).dblclick();
   await page.getByRole("separator", { name: "Largura da coluna Executoras" }).dblclick();
-  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "280");
-  await expect(page.getByRole("separator", { name: "Largura da coluna Executoras" })).toHaveAttribute("aria-valuenow", "280");
+  await expect(page.getByRole("separator", { name: "Largura da coluna Sessões" })).toHaveAttribute("aria-valuenow", "320");
+  await expect(page.getByRole("separator", { name: "Largura da coluna Executoras" })).toHaveAttribute("aria-valuenow", "300");
   await expect(rows()).toContainText("Lendo o escopo da tarefa", { timeout: 10_000 }); // o terminal reanexou depois do reload
 });
 
@@ -501,7 +503,7 @@ test("plano 27 caso 7: soltar no CABEÇALHO da sessão também anexa; fora da á
   const pasta = mkdtempSync(join(homedir(), "podium-e2e-cab-"));
   const f = join(pasta, "foto cabecalho.png");
   writeFileSync(f, PNG_1X1);
-  const cabecalho = page.getByRole("main", { name: "Terminal" }).locator("div.border-b").first();
+  const cabecalho = page.getByTestId("cabecalho-sessao") // plano 172: o cabeçalho não tem mais a borda inferior que o seletor antigo usava;
   await soltar(cabecalho, [f]);
   await expect(page.getByTestId("nota-resumo")).toHaveText("foto cabecalho.png");
   await expect(rows()).toContainText("foto\\ cabecalho.png");
@@ -525,17 +527,16 @@ test("plano 27 caso 7: soltar no CABEÇALHO da sessão também anexa; fora da á
   rmSync(pasta, { recursive: true, force: true });
 });
 
-/** Plano 79 (A): as chaves do cabeçalho viraram um botão "Preferências" que abre um painel. */
-async function abrirPreferencias() {
-  const painel = page.getByRole("dialog", { name: "Preferências" });
-  if (!(await painel.isVisible())) await page.getByRole("button", { name: /^Preferências/ }).click();
-  await expect(painel).toBeVisible();
+/** Plano 217: as chaves viraram a tela de Configurações (botão na barra lateral, uma seção por vez). */
+async function abrirConfiguracoes(secao: string) {
+  await page.getByRole("button", { name: /^Configurações/ }).click();
+  await page.getByRole("navigation", { name: "Seções de configuração" }).getByRole("button", { name: secao }).click();
 }
 
 test("tema: alterna escuro/claro e o terminal acompanha (tokens do DESIGN.md)", async () => {
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await abrirPreferencias();
-  const tema = page.getByRole("dialog", { name: "Preferências" }).getByRole("radiogroup", { name: "Tema" });
+  await abrirConfiguracoes("Aparência");
+  const tema = page.getByRole("radiogroup", { name: "Tema" });
   // sistema -> escuro
   await tema.getByRole("radio", { name: /Escuro/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -545,25 +546,30 @@ test("tema: alterna escuro/claro e o terminal acompanha (tokens do DESIGN.md)", 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const light = await bg();
   expect(light).not.toBe(dark);
-  expect(light).toBe("rgb(245, 245, 247)"); // 240 8% 96,5% do DESIGN.md (claro, plano 86)
+  expect(light).toBe("rgb(246, 246, 246)"); // 240 4% 96,5% do DESIGN.md (claro, paleta mais cinza do plano 287)
+  // a tela de Configurações (plano 217) ocupa o lugar do terminal: volta às Sessões para ler o xterm
+  await page.getByRole("navigation", { name: "Telas" }).getByRole("button", { name: /^Sessões/ }).click();
   await expect(page.locator(".xterm-scrollable-element")).toHaveCSS("background-color", "rgb(255, 255, 255)");
 });
 
-test("plano 47: Tela acesa e Retomada automática falam com o daemon pela origem do app (PUT passa no CORS)", async () => {
-  await abrirPreferencias();
-  const grupo = page.getByRole("dialog", { name: "Preferências" });
-  for (const nome of [/^Tela acesa:/, /^Retomada automática:/]) {
-    const chave = grupo.getByRole("switch", { name: nome });
+test("plano 47/217: Tela acesa e Retomada automática falam com o daemon pela origem do app (PUT passa no CORS)", async () => {
+  const cenas: [string, string, RegExp][] = [
+    ["Sistema", "Tela acesa", /^Tela acesa$/],
+    ["Sessões", "Retomar sessão após erro de API", /Retomar sessão após erro de API/],
+  ];
+  for (const [secao, , nome] of cenas) {
+    await abrirConfiguracoes(secao);
+    const chave = page.getByRole("switch", { name: nome });
     const antes = await chave.getAttribute("aria-checked");
     await chave.click();
     await expect(chave).not.toHaveAttribute("aria-checked", antes ?? "", { timeout: 5000 });
-    await expect(page.getByText("Não consegui falar com o daemon")).toHaveCount(0);
+    await expect(page.getByText("Não consegui falar com o Podium")).toHaveCount(0);
     await chave.click(); // devolve ao estado original
     await expect(chave).toHaveAttribute("aria-checked", antes ?? "", { timeout: 5000 });
   }
 });
 
-test("plano 46/79: cabeçalho com o botão Preferências cabe em 900 px sem quebra de linha e sem rolagem horizontal", async () => {
+test("plano 46/79/217: barra lateral com o botão Configurações cabe em 900 px sem quebra de linha e sem rolagem horizontal", async () => {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 800));
   await page.waitForTimeout(400);
   if (process.env.PODIUM_ANTES) {
@@ -571,20 +577,19 @@ test("plano 46/79: cabeçalho com o botão Preferências cabe em 900 px sem queb
     await page.screenshot({ path: join(appDir, "../docs/capturas/plano-46/antes-900.png") });
     return;
   }
-  await expect(page.getByRole("button", { name: /^Preferências/ })).toBeVisible();
-  await abrirPreferencias();
-  const grupo = page.getByRole("dialog", { name: "Preferências" });
-  await expect(grupo.getByRole("radiogroup", { name: "Tema" })).toBeVisible();
-  await expect(grupo.getByRole("radiogroup", { name: /Avisos/ })).toBeVisible();
-  await expect(grupo.getByRole("switch", { name: /^Tela acesa:/ })).toBeVisible();
-  await expect(grupo.getByRole("switch", { name: /^Retomada automática:/ })).toBeVisible();
-  await expect(grupo.getByRole("button", { name: /^Animações:/ })).toHaveCount(0); // plano 47: chave removida
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Configurações/ })).toBeVisible();
+  await abrirConfiguracoes("Aparência");
+  await expect(page.getByRole("radiogroup", { name: "Tema" })).toBeVisible();
+  await abrirConfiguracoes("Notificações");
+  await expect(page.getByRole("radiogroup", { name: /Avisos/ })).toBeVisible();
+  await abrirConfiguracoes("Sistema");
+  await expect(page.getByRole("switch", { name: /^Tela acesa$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Sessões/ }).first().click();
   // Plano 86: o cabeçalho virou a barra lateral de ícones (76 px, vertical). A intenção do teste fica: em 900 px nada
-  // corta nem rola de lado, e o botão Preferências continua inteiro dentro da janela.
+  // corta nem rola de lado, e o botão Configurações continua inteiro dentro da janela.
   const r = await page.evaluate(() => {
     const h = document.querySelector<HTMLElement>('[data-testid="barra-lateral"]')!;
-    const pref = [...h.querySelectorAll("button")].find((b) => /^Preferências/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!.getBoundingClientRect();
+    const pref = [...h.querySelectorAll("button")].find((b) => /^Configurações/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!.getBoundingClientRect();
     return {
       largura: Math.round(h.getBoundingClientRect().width),
       prefDentro: pref.left >= 0 && pref.right <= window.innerWidth && pref.top >= 0 && pref.bottom <= window.innerHeight,
@@ -620,15 +625,15 @@ test("nova sessão em 3 passos (plano 12): conta, agente e opções, pasta com T
   const dlg = page.getByRole("dialog", { name: "Nova sessão" });
   await expect(dlg).toBeVisible();
 
-  // passo 1: só as contas, com «X% usado», nenhuma escolhida; nada dos outros passos
+  // passo 1: só as contas, com «X% usado»; a da última sessão já vem escolhida (plano 238); nada dos outros passos
   const contas = dlg.getByRole("radiogroup", { name: "Conta" }).getByRole("radio");
   await expect(contas.first()).toBeVisible();
   expect(await contas.count()).toBeGreaterThanOrEqual(3);
-  await expect(dlg.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
+  await expect(dlg.locator('[role="radio"][aria-checked="true"]')).toHaveCount(1);
   await expect(dlg.getByTestId("cota-resumo").first()).toContainText(/\d+% usado/);
   await expect(dlg.getByRole("combobox")).toHaveCount(0);
   const continuar = dlg.getByRole("button", { name: "Continuar" });
-  await expect(continuar).toBeDisabled();
+  await expect(continuar).toBeEnabled();
   await dlg.getByRole("radio", { name: /esgotada/ }).click();
   await expect(continuar).toBeEnabled();
   await continuar.click();
@@ -691,9 +696,9 @@ test("Dashboard: os cartões, o gráfico e os alertas são os números da API (c
   // o fake soma custo a cada tick: tenta de novo até a tela e a API baterem no mesmo instante
   await expect(async () => {
     const api = await apiSummary(30);
-    await expect(dash.getByRole("group", { name: "Hoje" })).toContainText(usd(api.totals.today_usd), { timeout: 1500 });
-    await expect(dash.getByRole("group", { name: "Últimos 7 dias" })).toContainText(usd(api.totals.last_7d_usd), { timeout: 1500 });
-    await expect(dash.getByRole("group", { name: "Projeção do mês" })).toContainText(usd(api.totals.month_projection_usd), { timeout: 1500 });
+    await expect(dash.getByTestId("kpis").getByRole("group", { name: "Hoje" })).toContainText(usd(api.totals.today_usd), { timeout: 1500 });
+    await expect(dash.getByTestId("kpis").getByRole("group", { name: "Últimos 7 dias" })).toContainText(usd(api.totals.last_7d_usd), { timeout: 1500 });
+    await expect(dash.getByTestId("kpis").getByRole("group", { name: "Projeção do mês" })).toContainText(usd(api.totals.month_projection_usd), { timeout: 1500 });
   }).toPass({ timeout: 30_000 });
   const api = await apiSummary(30);
   await expect(dash.getByTestId("day-stack")).toHaveCount(api.by_day.length); // "Todas": empilhado por conta (plano 66)
@@ -734,12 +739,12 @@ test("Dashboard por conta: seletor filtra a tela, o cartão 'Por conta' e o grá
   await pedido;
   await expect(async () => {
     const so = await apiSummary(30, alvo);
-    await expect(dash.getByRole("group", { name: "Hoje" })).toContainText(usd(so.totals.today_usd), { timeout: 1500 });
+    await expect(dash.getByTestId("kpis").getByRole("group", { name: "Hoje" })).toContainText(usd(so.totals.today_usd), { timeout: 1500 });
   }).toPass({ timeout: 30_000 });
   const so = await apiSummary(30, alvo);
   await expect(dash.getByTestId("day-bar")).toHaveCount(so.by_day.length); // uma conta: barras simples
   await expect(dash.getByTestId("day-stack")).toHaveCount(0);
-  await expect(dash.getByRole("group", { name: "Hoje" })).toContainText(`só a conta ${nome}`);
+  await expect(dash.getByTestId("kpis").getByRole("group", { name: "Hoje" })).toContainText(`só a conta ${nome}`);
   // sessões mais caras: só as da conta, cada uma com o nome dela no texto secundário
   const linhas = dash.getByRole("region", { name: /Sessões mais caras/ }).getByTestId("cost-row");
   await expect(linhas).toHaveCount(Math.min(10, so.by_session.length));
@@ -824,6 +829,9 @@ test("Menu de contexto: tornar orquestradora e voltar a normal; com executora vi
 test("plano 19: renomear por duplo clique, encerrar com confirmação, desfazer em 8 s, e orquestradora com executoras vivas pede o diálogo da cascata", async () => {
   const cartao = (titulo: string) => page.locator("[data-session-id]", { hasText: titulo }).first();
   // renomear: Esc cancela, Enter salva (o daemon fake devolve session.updated e a lista mostra o nome novo)
+  // plano 172: o cartão selecionado mostra os detalhes e o anterior encolhe, então o título muda de lugar entre os dois cliques do
+  // duplo clique num cartão ainda não selecionado: seleciona primeiro, depois renomeia (o item "Renomear" do menu não tem essa limitação).
+  await cartao("Login do contador-de-fluxo").click();
   await cartao("Login do contador-de-fluxo").getByText("Login do contador-de-fluxo").dblclick();
   const campo = page.getByRole("textbox", { name: "Novo título" });
   await expect(campo).toBeFocused();
@@ -871,10 +879,12 @@ test("plano 19: renomear por duplo clique, encerrar com confirmação, desfazer 
 test("Teto: com teto baixo o aviso aparece, com texto, e nada é bloqueado", async () => {
   await page.getByRole("button", { name: "Dashboard" }).click();
   const dash = page.getByTestId("dashboard");
+  await dash.getByRole("button", { name: /Definir teto|Alterar teto/ }).click(); // plano 270: o campo só aparece ao abrir
   await dash.getByLabel("Teto diário (US$)").fill("1");
   await dash.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByTestId("aviso-teto")).toContainText("Teto diário ultrapassado");
   await expect(page.getByTestId("aviso-teto")).toContainText("nada foi bloqueado");
+  await dash.getByRole("button", { name: /Alterar teto/ }).click();
   await dash.getByLabel("Teto diário (US$)").fill("");
   await dash.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByTestId("aviso-teto")).toHaveCount(0);
@@ -919,23 +929,6 @@ test("git/PR (plano 08): selo na lista, resumo da sessão e remoção de worktre
   await expect(rows()).toContainText("Escrevendo o teste que falha primeiro", { timeout: 10_000 });
 });
 
-test("Fila (plano 05): comando exato, lote com resumo, risco alto pede confirmação e o resumo mostra o resultado", async () => {
-  await page.getByRole("button", { name: /^Fila: / }).click();
-  const fila = page.getByRole("region", { name: "Fila Precisa de você" });
-  await expect(fila.getByLabel("Comando exato").first()).toBeVisible();
-  // o aprovar de risco alto só passa com a confirmação extra
-  await fila.getByRole("checkbox", { name: "Selecionar todos" }).check();
-  await fila.getByRole("button", { name: /^Aprovar selecionados/ }).click();
-  const dialogo = page.getByRole("dialog");
-  const confirmar = dialogo.getByRole("button", { name: "Confirmar aprovação" });
-  await expect(confirmar).toBeDisabled();
-  await dialogo.getByRole("checkbox", { name: /Entendo/ }).check();
-  await expect(confirmar).toBeEnabled();
-  await confirmar.click();
-  await expect(page.getByTestId("fila-resumo")).toContainText("aprovado");
-  await page.getByRole("button", { name: "Sessões" }).click();
-});
-
 test("Histórico (plano 07): busca, Renovar só abre sessão no clique final, ⌘K acha por conteúdo", async () => {
   await page.getByRole("navigation", { name: "Telas" }).getByRole("button", { name: "Histórico" }).click();
   const hist = page.getByRole("region", { name: "Histórico" });
@@ -978,7 +971,7 @@ test("Histórico (plano 07): busca, Renovar só abre sessão no clique final, �
 
 test("plano 64: mover UMA executora de conta pelo menu do card; a orquestradora e a irmã seguem como estavam", async () => {
   const nav = page.getByRole("navigation", { name: "Telas" });
-  await nav.getByRole("button", { name: "Sessões", exact: true }).click();
+  await nav.getByRole("button", { name: /^Sessões( \(|$)/ }).click();
   const mae = page.locator("[data-session-id]", { hasText: "Revisão pós-Core" }).first();
   await mae.click();
   const painel = page.getByRole("complementary", { name: "Executoras" });
@@ -1016,7 +1009,7 @@ test("plano 53: adicionar conta pela aba Contas e ela aparece no Nova sessão na
   await expect(cartao).toContainText("Pasta própria do Podium");
 
   // sem recarregar nada: o Nova sessão já lista a conta nova
-  await nav.getByRole("button", { name: "Sessões", exact: true }).click();
+  await nav.getByRole("button", { name: /^Sessões( \(|$)/ }).click();
   await page.getByRole("button", { name: "Nova sessão" }).click();
   const nova = page.getByRole("dialog", { name: "Nova sessão" });
   await expect(nova.getByRole("radio", { name: /^Conta E2E/ })).toBeVisible();
@@ -1046,7 +1039,7 @@ test("plano 53: adicionar conta pela aba Contas e ela aparece no Nova sessão na
   const conf = page.getByRole("dialog", { name: "Remover a conta Conta Renomeada?" });
   await conf.getByRole("button", { name: "Remover conta" }).click();
   await expect(renomeada).toHaveCount(0);
-  await nav.getByRole("button", { name: "Sessões", exact: true }).click();
+  await nav.getByRole("button", { name: /^Sessões( \(|$)/ }).click();
   await page.getByRole("button", { name: "Nova sessão" }).click();
   await expect(page.getByRole("dialog", { name: "Nova sessão" }).getByRole("radio", { name: /^Conta (E2E|Renomeada)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");

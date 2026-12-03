@@ -316,3 +316,24 @@ describe("Api: ícone do conector (plano 43)", () => {
     await expect(new Api(cfg, resp(500, null)).iconeConector("s1", "c")).rejects.toMatchObject({ status: 500 });
   });
 });
+
+describe("Api: agentes (painel, plano 141)", () => {
+  it("metricasFuncionarios pede ?dias= e devolve o corpo", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const corpo = { dias: 14, agentes: [] };
+    const api = new Api(cfg, fetchMock(200, corpo, calls));
+    expect(await api.metricasFuncionarios(14)).toEqual(corpo);
+    expect(calls[0].url).toBe("http://127.0.0.1:7420/v1/funcionarios/metricas?dias=14");
+  });
+
+  it("metricasFuncionarios: 404 de daemon sem a rota vira null (sem erro); outro erro continua erro", async () => {
+    expect(await new Api(cfg, fetchMock(404, { error: { code: "not_found", message: "x" } })).metricasFuncionarios()).toBeNull();
+    await expect(new Api(cfg, fetchMock(500, { error: { code: "internal", message: "x" } })).metricasFuncionarios()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("funcionario(id) busca só um agente", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    await new Api(cfg, fetchMock(200, { id: "a/b" }, calls)).funcionario("a/b");
+    expect(calls[0].url).toBe("http://127.0.0.1:7420/v1/funcionarios/a%2Fb");
+  });
+});

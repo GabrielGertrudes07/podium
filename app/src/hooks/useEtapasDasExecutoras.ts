@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Session } from "@contrato/types";
 import { Api, type DaemonConfig } from "@/lib/api";
 import { juntarEtapas } from "@/lib/etapas";
+import { useIntervaloVisivel } from "./useIntervaloVisivel";
 
 const INTERVALO_MS = 15_000;
 
@@ -15,6 +16,7 @@ export function useEtapasDasExecutoras(cfg: DaemonConfig | null, parent: Session
   const [etapas, setEtapas] = useState<Record<string, string>>({});
   const cursor = useRef({ mae: null as string | null, apos: 0 });
   const viva = executoras.some((e) => e.status !== "encerrada");
+  const lerRef = useRef<() => void>(() => {});
   const chave = executoras.map((e) => `${e.id}:${e.status}`).join("|");
 
   useEffect(() => {
@@ -44,12 +46,13 @@ export function useEtapasDasExecutoras(cfg: DaemonConfig | null, parent: Session
       }
     };
     void ler();
-    const t = viva ? setInterval(() => void ler(), INTERVALO_MS) : undefined;
+    lerRef.current = () => void ler();
     return () => {
       vivo = false;
-      if (t) clearInterval(t);
+      lerRef.current = () => {};
     };
-  }, [cfg, mae, viva, chave]);
+  }, [cfg, mae, chave]);
+  useIntervaloVisivel(() => lerRef.current(), INTERVALO_MS, viva && !!cfg && !!mae);
 
   return etapas;
 }

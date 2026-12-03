@@ -21,7 +21,7 @@ func (s *Service) Escutar(ctx context.Context, ev <-chan api.Event, executora fu
 			return
 		}
 		recente[sessao] = agora()
-		s.Notify(PrecisaDeVoce, chave)
+		s.NotifySessao(PrecisaDeVoce, chave, sessao)
 	}
 	avisaItem := func(d api.QueueItem) {
 		if !comAcoes(d) {

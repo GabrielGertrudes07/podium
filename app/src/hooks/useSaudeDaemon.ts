@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AvisoRetido, Saude } from "@contrato/types";
 import { Api, type DaemonConfig } from "@/lib/api";
+import { useIntervaloVisivel } from "./useIntervaloVisivel";
 
 /** De quanto em quanto tempo o app relê a saúde do daemon (hooks e versão). */
 export const SAUDE_POLL_MS = 30_000;
@@ -33,6 +34,7 @@ export function faixasDaSaude(s: Saude | null): FaixasDaSaude {
 
 export function useSaudeDaemon(cfg: DaemonConfig): FaixasDaSaude {
   const [saude, setSaude] = useState<Saude | null>(null);
+  const lerRef = useRef<() => void>(() => {});
   useEffect(() => {
     let vivo = true;
     const ler = async () => {
@@ -44,11 +46,12 @@ export function useSaudeDaemon(cfg: DaemonConfig): FaixasDaSaude {
       }
     };
     void ler();
-    const t = setInterval(() => void ler(), SAUDE_POLL_MS);
+    lerRef.current = () => void ler();
     return () => {
       vivo = false;
-      clearInterval(t);
+      lerRef.current = () => {};
     };
   }, [cfg]);
+  useIntervaloVisivel(() => lerRef.current(), SAUDE_POLL_MS);
   return faixasDaSaude(saude);
 }

@@ -17,6 +17,13 @@ export function modelosConhecidos(): ModelInfo[] {
   return catalogo;
 }
 
+/** Rótulo único do modelo para as telas: nome do catálogo ("Sonnet 5.5"); fora dele, o id. */
+export function rotuloModelo(id: string | null | undefined): string {
+  const m = id?.trim();
+  if (!m) return "";
+  return modeloPorId(m)?.label ?? m;
+}
+
 export function modeloPorId(id: string): ModelInfo | undefined {
   return catalogo.find((m) => m.id === id);
 }
@@ -55,7 +62,7 @@ export function rotuloModeloEsforco(s: Pick<Session, "model" | "effort">): strin
   const modelo = s.model?.trim();
   if (!modelo) return "";
   const esforco = ESFORCO_ROTULO[s.effort as Effort];
-  return [modeloPorId(modelo)?.label ?? modelo, esforco].filter(Boolean).join(" · ");
+  return [rotuloModelo(modelo), esforco].filter(Boolean).join(" · ");
 }
 
 export function modelosDoAgente(lista: ModelInfo[], agent: Agent): ModelInfo[] {

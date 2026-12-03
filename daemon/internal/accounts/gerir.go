@@ -315,26 +315,48 @@ func keychainLogin(ctx context.Context, dir string) string {
 	return api.LoginOK
 }
 
-// Suggestions lista o que há neste Mac para o app oferecer (~/.claude e ~/.codex). Só leitura: nada é gravado.
+// Suggestions lista o que há neste Mac para o app oferecer: as pastas padrão (~/.claude, ~/.codex) e as apontadas por
+// CLAUDE_CONFIG_DIR / CODEX_HOME. Só leitura: nada é gravado nem copiado. Path "~/.claude" e "~/.codex" = pasta padrão
+// (cadastra sem dir); qualquer outro é absoluto (cadastra com dir).
 func (s *Service) Suggestions(ctx context.Context) []api.AccountSuggestion {
 	m := s.Reg.Snapshot()
-	registered := func(prov string) bool {
+	registered := func(prov, dir string) bool {
 		for _, e := range m {
-			if e.provider() == prov && dirOf(e) == "" {
+			if e.provider() == prov && efetiva(e) == dir {
 				return true
 			}
 		}
 		return false
 	}
 	var out []api.AccountSuggestion
-	if st, err := os.Stat(DefaultDir(api.ProviderAnthropic)); err == nil && st.IsDir() {
-		out = append(out, api.AccountSuggestion{Provider: api.ProviderAnthropic, Name: "Claude", Path: "~/.claude",
-			Login: keychainLogin(ctx, ""), Registered: registered(api.ProviderAnthropic)})
+	vistas := map[string]bool{}
+	add := func(prov, nome, padrao, env string) {
+		def := DefaultDir(prov)
+		cands := []string{def}
+		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			cands = append(cands, filepath.Clean(ExpandHome(v)))
+		}
+		for _, dir := range cands {
+			if dir == "" || vistas[prov+dir] {
+				continue
+			}
+			vistas[prov+dir] = true
+			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+				continue
+			}
+			path, nm, dirEntry := padrao, nome, ""
+			if dir != def {
+				path, nm, dirEntry = dir, nome+" ("+filepath.Base(dir)+")", dir
+			}
+			login := s.loginState(ctx, Entry{Provider: prov, ClaudeConfigDir: dirEntry, CodexHome: dirEntry})
+			if login == api.LoginOut {
+				continue // pasta sem credencial (ex.: ~/.codex só com tmp/ criado por `codex --version`) não é conta detectada
+			}
+			out = append(out, api.AccountSuggestion{Provider: prov, Name: nm, Path: path, Login: login, Registered: registered(prov, dir)})
+		}
 	}
-	if st, err := os.Stat(DefaultDir(api.ProviderOpenAI)); err == nil && st.IsDir() {
-		out = append(out, api.AccountSuggestion{Provider: api.ProviderOpenAI, Name: "Codex", Path: "~/.codex",
-			Login: s.loginState(ctx, Entry{Provider: api.ProviderOpenAI}), Registered: registered(api.ProviderOpenAI)})
-	}
+	add(api.ProviderAnthropic, "Claude", "~/.claude", "CLAUDE_CONFIG_DIR")
+	add(api.ProviderOpenAI, "Codex", "~/.codex", "CODEX_HOME")
 	return out
 }
 

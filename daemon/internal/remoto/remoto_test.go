@@ -704,7 +704,7 @@ func TestRotasDeDispositivoSaoUmaListaFechada(t *testing.T) {
 		{"POST", "/v1/accounts/x/login", false}, {"GET", "/v1/accounts/x/login", false}, {"POST", "/v1/accounts/x/login/code", false}, {"DELETE", "/v1/accounts/x/login", false},
 		{"POST", "/v1/devices", false}, {"GET", "/v1/devices", false}, {"DELETE", "/v1/devices/x", false},
 		// plano 67E: o chat no celular (ler, mandar, parar, abrir prévia); trocar o modo continua só do Mac
-		{"GET", "/v1/sessions/abc/chat", true}, {"GET", "/v1/sessions/abc/conversation", true}, {"POST", "/v1/sessions/abc/messages", true},
+		{"GET", "/v1/sessions/abc/chat", true}, {"GET", "/v1/sessions/abc/conversation", true}, {"GET", "/v1/sessions/abc/anteriores", true}, {"POST", "/v1/sessions/abc/anteriores", false}, {"POST", "/v1/sessions/abc/messages", true},
 		{"POST", "/v1/sessions/abc/interrupt", true}, {"GET", "/v1/sessions/abc/artifacts/a1", true}, {"POST", "/v1/sessions/abc/mode", false},
 		{"GET", "/v1/sessions/abc/messages", false}, {"POST", "/v1/sessions/abc/chat", false}, {"POST", "/v1/sessions/abc/artifacts/a1", false},
 		{"GET", "/v1/sessions/abc/artifacts", false}, {"GET", "/v1/sessions/abc/artifacts/a1/x", false},

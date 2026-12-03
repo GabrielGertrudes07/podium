@@ -61,8 +61,8 @@ export const LADO_FOTO_CELULAR = 2000;
  * já que o celular não pode copiar arquivo para o Mac (`/anexos` é só do app do Mac). GIF fica como está (perderia a animação).
  * Sem suporte do navegador (ou falha ao decodificar) devolve o arquivo original: quem chama confere o tamanho.
  */
-export async function prepararFotoCelular(arquivo: File): Promise<File> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type) || arquivo.size <= LIMITE_FOTO_CELULAR) return arquivo;
+export async function prepararFotoCelular(arquivo: File, limite = LIMITE_FOTO_CELULAR): Promise<File> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type) || arquivo.size <= limite) return arquivo;
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return arquivo;
   try {
     const img = await createImageBitmap(arquivo);
@@ -72,6 +72,10 @@ export async function prepararFotoCelular(arquivo: File): Promise<File> {
     c.height = Math.max(1, Math.round(img.height * escala));
     const ctx = c.getContext("2d");
     if (!ctx) return arquivo;
+    if (arquivo.type !== "image/jpeg") {
+      ctx.fillStyle = "#fff"; // JPEG não tem transparência: fundo branco em vez de preto
+      ctx.fillRect(0, 0, c.width, c.height);
+    }
     ctx.drawImage(img, 0, 0, c.width, c.height);
     img.close?.();
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.85));

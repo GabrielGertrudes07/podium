@@ -89,6 +89,8 @@ export interface AnexoPendente {
   /** Plano 26: bytes e tipo MIME do arquivo que não é imagem (o chip mostra o tamanho e escolhe o ícone). */
   tamanho?: number;
   tipo?: string;
+  /** Plano 179: legenda automática das marcas desenhadas no print; vai no fim do texto da mensagem. */
+  legenda?: string;
   anexo: ChatAnexo;
 }
 

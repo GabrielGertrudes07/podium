@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { CSP_ARTIFACT } from "@/lib/artifacts/srcdoc";
 
-const { urlDePRValida, urlAjusteValida, urlLoginValida, abrirNoEditor, expandeHome, tentativas, prepararArtifact, navegacaoDeSubframeNegada } = createRequire(import.meta.url)("../../electron/acoes.cjs") as {
+const { urlDePRValida, urlAjusteValida, urlLoginValida, abrirNoEditor, expandeHome, tentativas, prepararArtifact, navegacaoDeSubframeNegada, origemDaPreviaApp } = createRequire(import.meta.url)("../../electron/acoes.cjs") as {
   urlDePRValida: (u: unknown) => string;
   urlAjusteValida: (u: unknown) => string;
   urlLoginValida: (u: unknown) => string;
@@ -11,7 +11,8 @@ const { urlDePRValida, urlAjusteValida, urlLoginValida, abrirNoEditor, expandeHo
   expandeHome: (p: string, home: string) => string;
   tentativas: (e: string, p: string) => { via: string; cmd: string; args: string[] }[];
   prepararArtifact: (t: unknown, h: unknown) => { ok: boolean; nome?: string; html?: string; erro?: string };
-  navegacaoDeSubframeNegada: (principal: boolean, url?: string) => boolean;
+  navegacaoDeSubframeNegada: (principal: boolean, url?: string, permitidas?: Set<string>) => boolean;
+  origemDaPreviaApp: (url: unknown) => string;
 };
 
 const previa = createRequire(import.meta.url)("../../electron/previa.cjs") as {
@@ -227,5 +228,23 @@ describe("prévia HTML por protocolo próprio (plano 67d)", () => {
 
   it("a CSP do protocolo é a MESMA do srcdoc (uma política só para o iframe isolado)", () => {
     expect(previa.CSP_ARTIFACT).toBe(CSP_ARTIFACT);
+  });
+});
+
+describe("prévia do app do worktree (plano 180)", () => {
+  it("só aceita http://127.0.0.1:porta; qualquer outra origem é recusada", () => {
+    expect(origemDaPreviaApp("http://127.0.0.1:5173/")).toBe("http://127.0.0.1:5173");
+    expect(origemDaPreviaApp("http://127.0.0.1:41234/x?y=1")).toBe("http://127.0.0.1:41234");
+    for (const ruim of ["http://localhost:5173/", "http://0.0.0.0:5173/", "https://127.0.0.1:5173/", "http://127.0.0.1:99999/", "http://127.0.0.1:80/", "http://127.0.0.1:5173.evil.com/", "http://127.0.0.1.evil.com:5173/", "", 42, null]) {
+      expect(origemDaPreviaApp(ruim)).toBe("");
+    }
+  });
+
+  it("o subframe só navega para a origem registrada; outra porta continua negada", () => {
+    const permitidas = new Set(["http://127.0.0.1:5173"]);
+    expect(navegacaoDeSubframeNegada(false, "http://127.0.0.1:5173/pagina", permitidas)).toBe(false);
+    expect(navegacaoDeSubframeNegada(false, "http://127.0.0.1:5174/", permitidas)).toBe(true);
+    expect(navegacaoDeSubframeNegada(false, "http://127.0.0.1:5173/", undefined)).toBe(true);
+    expect(navegacaoDeSubframeNegada(false, "https://evil.example/", permitidas)).toBe(true);
   });
 });

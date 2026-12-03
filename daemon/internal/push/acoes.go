@@ -69,6 +69,7 @@ func (s *Service) ConsumirAcao(itemID, token string) bool {
 // notifyItem envia o aviso do item com botões e token.
 func (s *Service) notifyItem(d api.QueueItem) {
 	m := Mensagens[PrecisaDeVoce]
+	m.URL = urlDaSessao(d.SessionID)
 	m.QueueID, m.Risco, m.Token = d.ID, d.Risk, s.NovaAcao(d.ID)
 	m.Actions = []Acao{{Action: "aprovar", Title: "Aprovar"}, {Action: "recusar", Title: "Recusar"}}
 	b, _ := json.Marshal(m)

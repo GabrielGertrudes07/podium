@@ -211,9 +211,9 @@ describe("Sessões: carregando e vazio", () => {
     expect(esqueletos()).toHaveLength(0);
   });
   it("recarga com sessões na tela não troca por esqueleto", async () => {
-    render(<SessionList map={indexSessions([sess({ title: "Projeto exemplo" })])} selectedId={null} onSelect={vi.fn()} carregando />);
+    render(<SessionList map={indexSessions([sess({ title: "Kaizen" })])} selectedId={null} onSelect={vi.fn()} carregando />);
     await new Promise((r) => setTimeout(r, 250));
-    expect(screen.getByText("Projeto exemplo")).toBeInTheDocument();
+    expect(screen.getByText("Kaizen")).toBeInTheDocument();
     expect(esqueletos()).toHaveLength(0);
   });
 });

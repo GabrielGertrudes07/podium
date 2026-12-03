@@ -19,7 +19,7 @@ export function DaemonForaDoAr({ cfg, message, onTentar, onSave }: { cfg: Daemon
         {cfg ? ` em ${cfg.addr}` : " neste Mac"}.
       </p>
       {message && (
-        <p role="alert" className="text-wait-text">
+        <p role="alert" className="text-aviso-texto">
           {message}
         </p>
       )}

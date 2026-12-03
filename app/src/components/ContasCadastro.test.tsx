@@ -218,6 +218,7 @@ describe("aba Contas: adicionar", () => {
     await u.click(screen.getByRole("button", { name: "Adicionar conta" }));
     const dlg = await screen.findByRole("dialog", { name: "Adicionar conta" });
     expect(within(dlg).queryByRole("button", { name: "Usar Claude" })).not.toBeInTheDocument(); // já cadastrada
+    expect(within(dlg).getByText(/· logado/)).toBeInTheDocument(); // plano 240: estado de login da sugestão
     await u.click(await within(dlg).findByRole("button", { name: "Usar Codex" }));
     expect(escritas()).toEqual([]);
     expect(within(dlg).getByLabelText("Nome da conta")).toHaveValue("Codex");

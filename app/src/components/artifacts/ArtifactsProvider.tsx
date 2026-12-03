@@ -16,6 +16,8 @@ export interface ValorArtifacts {
   ativar: (sessao: string, id: string) => void;
   fixarVersao: (sessao: string, id: string, versao: number | null) => void;
   expandir: (sessao: string, valor?: boolean) => void;
+  /** Plano 180: mostra (url) ou esconde (null) o app do worktree rodando no painel da sessão. */
+  abrirPreviaApp: (sessao: string, url: string | null) => void;
   abrirSozinho: boolean;
   definirAbrirSozinho: (v: boolean) => void;
 }
@@ -32,6 +34,7 @@ const INERTE: ValorArtifacts = {
   ativar: nada,
   fixarVersao: nada,
   expandir: nada,
+  abrirPreviaApp: nada,
   abrirSozinho: true,
   definirAbrirSozinho: nada,
 };
@@ -60,6 +63,7 @@ export function ArtifactsProvider({ children, abrirSozinhoPadrao = true }: { chi
       ativar: (sessao, id) => dispatch({ tipo: "ativar", sessao, id }),
       fixarVersao: (sessao, id, versao) => dispatch({ tipo: "fixarVersao", sessao, id, versao }),
       expandir: (sessao, v) => dispatch({ tipo: "expandir", sessao, valor: v }),
+      abrirPreviaApp: (sessao, url) => dispatch({ tipo: "previaApp", sessao, url }),
       abrirSozinho,
       definirAbrirSozinho: (v) => {
         gravarAbrirSozinho(v);

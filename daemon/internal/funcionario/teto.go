@@ -100,6 +100,7 @@ func (s *Service) pausarFuncionario(ctx context.Context, id, motivo string) bool
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		s.emitir("funcionario.estado", id, "", EstadoPausado)
+		s.pedirRetomada(ctx, id, motivo) // plano 142: o dono pode retomar pela inbox
 	}
 	return n > 0
 }
@@ -130,7 +131,7 @@ func (s *Service) pausarPorTeto(ctx context.Context, f Funcionario, execID, qual
 			}
 		}
 		if n > 0 {
-			s.avisarGlobal(ctx, execID, AvisoPausado, fmt.Sprintf("Teto global de gasto dos funcionários atingido: %d funcionário(s) pausado(s) até você reativar", n))
+			s.avisarGlobal(ctx, execID, AvisoPausado, fmt.Sprintf("Teto global de gasto dos agentes atingido: %d agente(s) pausado(s) até você reativar", n))
 		}
 	default:
 		nome := map[string]string{"dia": "do dia", "mes": "do mês", "execucao": "por execução"}[qual]
@@ -147,7 +148,7 @@ func (s *Service) avisarGlobal(ctx context.Context, execID, tipo, texto string) 
 	}
 	actx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	_ = s.o.Avisar(actx, Aviso{Nome: "Funcionários", ExecucaoID: execID, Tipo: tipo, Texto: texto})
+	_ = s.o.Avisar(actx, Aviso{Nome: "Agentes", ExecucaoID: execID, Tipo: tipo, Texto: texto})
 }
 
 // aposCusto confere os tetos depois de uma execução que custou: alertas do global em 50/80/100% (uma vez por mês cada) e pausa por
@@ -166,7 +167,7 @@ func (s *Service) aposCusto(ctx context.Context, f Funcionario, execID string) {
 					continue
 				}
 				if n, _ := res.RowsAffected(); n > 0 {
-					s.avisarGlobal(ctx, execID, AvisoAlerta, fmt.Sprintf("Os funcionários já gastaram US$ %.2f de US$ %.2f do teto do mês (%d%%)", g, tg, pct))
+					s.avisarGlobal(ctx, execID, AvisoAlerta, fmt.Sprintf("Os agentes já gastaram US$ %.2f de US$ %.2f do teto do mês (%d%%)", g, tg, pct))
 				}
 			}
 			if g >= tg {

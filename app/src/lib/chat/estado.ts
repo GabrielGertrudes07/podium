@@ -195,11 +195,16 @@ export function aplicarVarios(estado: EstadoChat, evs: ChatEvent[]): EstadoChat 
 // ---- agrupamento para desenhar ----
 
 const LEITURAS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead"]);
+const ESCRITAS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 export type Bloco =
   | { tipo: "entrada"; entrada: Entrada }
   | { tipo: "leu"; key: string; ferramentas: Extract<Entrada, { tipo: "tool" }>[] }
-  | { tipo: "ferramentas"; key: string; itens: (Extract<Entrada, { tipo: "tool" }> | { tipo: "leu"; key: string; ferramentas: Extract<Entrada, { tipo: "tool" }>[] })[] };
+  | { tipo: "ferramentas"; key: string; itens: ItemDeGrupo[] };
+
+type FerramentaEntrada = Extract<Entrada, { tipo: "tool" }>;
+/** Plano 171: escritas seguidas (Write/Edit…, 2 ou mais) viram um resumo "Criou/Editou N arquivos" que expande para a lista. */
+export type ItemDeGrupo = FerramentaEntrada | { tipo: "leu"; key: string; ferramentas: FerramentaEntrada[] } | { tipo: "escreveu"; key: string; ferramentas: FerramentaEntrada[] };
 
 /**
  * Leituras seguidas (Read/Glob/Grep/LS sem outra ferramenta no meio) viram uma linha "Leu N arquivos". Ferramentas
@@ -222,6 +227,10 @@ export function agrupar(entradas: Entrada[]): Bloco[] {
     if (LEITURAS.has(e.name)) {
       if (ult && ult.tipo === "leu") ult.ferramentas = [...ult.ferramentas, e];
       else corrente.itens.push({ tipo: "leu", key: `l-${e.key}`, ferramentas: [e] });
+    } else if (ESCRITAS.has(e.name)) {
+      if (ult && ult.tipo === "escreveu") ult.ferramentas = [...ult.ferramentas, e];
+      else if (ult && ult.tipo !== "leu" && ESCRITAS.has(ult.name)) corrente.itens[corrente.itens.length - 1] = { tipo: "escreveu", key: `e-${ult.key}`, ferramentas: [ult, e] };
+      else corrente.itens.push(e);
     } else {
       corrente.itens.push(e);
     }

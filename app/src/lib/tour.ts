@@ -9,7 +9,7 @@ export interface PassoTour {
   texto: string;
 }
 
-/** Casca do Mac (e do navegador em tela larga): lista, cartão, painel, cabeçalho, executoras e a barra lateral (telas, Fila, Preferências e ajuda). */
+/** Casca do Mac (e do navegador em tela larga): lista, cartão, painel, cabeçalho, executoras e a barra lateral (telas, Fila, Configurações e ajuda). */
 export const PASSOS_DESKTOP: readonly PassoTour[] = [
   {
     alvo: "nova-sessao",
@@ -47,14 +47,9 @@ export const PASSOS_DESKTOP: readonly PassoTour[] = [
     texto: "Na barra lateral à esquerda ficam as telas. Sessões é esta. Dashboard mostra o gasto por dia e por conta; Histórico traz sessões encerradas para reabrir; Contas é onde você adiciona e confere as contas e a cota de cada uma.",
   },
   {
-    alvo: "fila",
-    titulo: "Fila",
-    texto: "Na barra lateral, o botão Fila guarda os pedidos de permissão e as perguntas dos agentes, com um contador. Responda e a sessão segue.",
-  },
-  {
     alvo: "preferencias",
-    titulo: "Preferências",
-    texto: "Embaixo na barra lateral, clique em Preferências para abrir o painel: tema claro ou escuro, avisos, tela do Mac acesa, retomada automática e orquestração automática. Cada item tem uma linha explicando o que faz e mostra se está ligado.",
+    titulo: "Configurações",
+    texto: "Embaixo na barra lateral, clique em Configurações (ou use Cmd+, no Mac) para abrir a tela de ajustes: tema, avisos, tela do Mac acesa, retomada e orquestração automáticas e muito mais. Cada ajuste explica o que faz, o custo e o padrão, e grava na hora, com Desfazer. A busca no topo acha qualquer um.",
   },
   {
     alvo: "refazer-tour",
@@ -78,12 +73,7 @@ export const PASSOS_CELULAR: readonly PassoTour[] = [
   {
     alvo: "m-secoes",
     titulo: "Navegação",
-    texto: "Três telas: Sessões, Fila e Aparelho. A barra fica sempre no pé da tela.",
-  },
-  {
-    alvo: "m-fila",
-    titulo: "Fila",
-    texto: "Pedidos de permissão e perguntas dos agentes esperam aqui, com um contador. Toque para decidir pelo celular.",
+    texto: "Três telas: Sessões, Agentes e Aparelho. O número em Sessões diz quantas sessões esperam você; os pedidos aparecem na conversa de cada uma. A barra fica sempre no pé da tela.",
   },
   {
     alvo: "m-aparelho",

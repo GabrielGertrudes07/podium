@@ -137,11 +137,42 @@ func (s *Service) ids(m map[string]Entry) []string {
 	return ids
 }
 
+// Resolver troca o nome de exibição da conta pelo id (plano 258: mover_conta com "Conta-A" dava "conta desconhecida"). O id exato sempre
+// ganha; depois, id ou nome sem distinção de maiúsculas, só quando casa com UMA conta. Sem casamento único devolve a entrada (Check recusa).
+func (s *Service) Resolver(conta string) string {
+	if ids := s.casar(conta, s.Reg.Snapshot()); len(ids) == 1 {
+		return ids[0]
+	}
+	return conta
+}
+
+// casar devolve as contas que a entrada indica: o id exato, ou (sem ele) as de id ou nome iguais sem distinção de maiúsculas.
+func (s *Service) casar(conta string, m map[string]Entry) []string {
+	if _, ok := m[conta]; ok {
+		return []string{conta}
+	}
+	c := strings.TrimSpace(conta)
+	if c == "" {
+		return nil
+	}
+	var ids []string
+	for _, id := range s.ids(m) {
+		if strings.EqualFold(id, c) || strings.EqualFold(strings.TrimSpace(m[id].Name), c) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // Check valida a conta escolhida (gancho session.Options.CheckAccount). Nunca escolhe conta.
 func (s *Service) Check(account, agent string) error {
-	e, ok := s.Reg.Get(account)
+	m := s.Reg.Snapshot()
+	e, ok := m[account]
 	if !ok {
-		return &session.InvalidError{Msg: "conta desconhecida: escolha uma conta da lista"}
+		if ids := s.casar(account, m); len(ids) > 1 {
+			return &session.InvalidError{Msg: fmt.Sprintf("o nome %q é de mais de uma conta (%s): use o id", account, strings.Join(ids, ", "))}
+		}
+		return &session.InvalidError{Msg: fmt.Sprintf("conta desconhecida: %q; ids válidos: %s", account, strings.Join(s.ids(m), ", "))}
 	}
 	want := api.ProviderAnthropic
 	if agent == api.AgentCodex {

@@ -69,21 +69,20 @@ describe("MobileShell: troca de sessão no teto (plano 91.11)", () => {
     expect(screen.queryByTestId("continuou-em-nova")).not.toBeInTheDocument();
   });
 
-  it("a Fila móvel mostra o cartão da troca e Aprovar decide pela mesma rota", async () => {
+  // plano 175: a aba Fila saiu; o item da troca (automação) aparece no chat da própria sessão, com o cartão genérico
+  it("o item da troca aparece no chat da sessão e Aprovar decide pela mesma rota", async () => {
     render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
-    await screen.findByRole("button", { name: /Conversa cheia/ });
-    await userEvent.click(screen.getByRole("button", { name: /^Fila/ }));
-    const item = await screen.findByTestId("item-fila");
-    expect(within(item).getByText("Troca de sessão")).toBeTruthy();
-    await userEvent.click(within(item).getByRole("button", { name: "Abrir sessão nova" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Conversa cheia/ }));
+    const cartao = await screen.findByTestId("cartao-pedido");
+    expect(cartao).toHaveAttribute("data-kind", "automacao");
+    await userEvent.click(within(cartao).getByRole("button", { name: "Aprovar" }));
     await waitFor(() => expect(decisoes).toEqual([{ id: fila[0]!.id, decision: "aprovar" }]));
   });
 
-  it("Depois na Fila móvel nega", async () => {
+  it("Recusar o item da troca nega", async () => {
     render(<MobileShell cfg={cfg} onEsquecer={vi.fn()} />);
-    await screen.findByRole("button", { name: /Conversa cheia/ });
-    await userEvent.click(screen.getByRole("button", { name: /^Fila/ }));
-    await userEvent.click(await screen.findByRole("button", { name: "Depois" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Conversa cheia/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Recusar" }));
     await waitFor(() => expect(decisoes).toEqual([{ id: fila[0]!.id, decision: "negar" }]));
   });
 
@@ -95,11 +94,7 @@ describe("MobileShell: troca de sessão no teto (plano 91.11)", () => {
     sessoes = [{ ...chat, status: "encerrada", ended_at: "2026-11-30T12:05:00Z" }, nova];
     act(() => eventos().recv(JSON.stringify({ type: "session.rotated", at: "2026-11-30T12:05:00Z", data: { old_id: chat.id, new_id: nova.id, title: nova.title, message: "" } })));
     await waitFor(() => expect(within(screen.getByTestId("chat-movel")).getByText("Conversa cheia (2)")).toBeTruthy());
-    // plano 22: aviso informativo na sessão nova, sem botão de aprovação, com link para a antiga
-    const aviso = await screen.findByTestId("continuou-em-nova");
-    expect(within(aviso).getByText("Continuou em nova sessão")).toBeTruthy();
-    expect(within(aviso).queryByRole("button", { name: "Abrir sessão nova" })).toBeNull();
-    expect(within(aviso).getByRole("button", { name: "Ver a sessão antiga" }).className).toContain("min-h-[44px]");
+    expect(screen.queryByTestId("continuou-em-nova")).not.toBeInTheDocument(); // plano 285: sem aviso fixo
   });
 
   it("o texto não enviado da antiga vai para a nova quando o daemon troca", async () => {

@@ -225,7 +225,7 @@ export function TerminalView({ cfg, sessionId, focar = false, onFoco, onSair, ha
           data-testid="nota-anexo"
           className={cn(
             "pointer-events-none absolute bottom-2 right-2 z-20 max-w-[60%] truncate rounded-full border px-3 py-1 text-[12px] font-medium",
-            nota.tipo === "erro" ? "border-wait/50 bg-wait/10 text-wait-text" : "border-primary/60 bg-card text-primary",
+            nota.tipo === "erro" ? "border-aviso-borda bg-aviso text-aviso-texto" : "border-primary/60 bg-card text-foreground",
           )}
         >
           {nota.texto}
@@ -234,7 +234,7 @@ export function TerminalView({ cfg, sessionId, focar = false, onFoco, onSair, ha
       {emFoco && (
         <span
           data-testid="rotulo-foco"
-          className="pointer-events-none absolute right-3 top-2 z-10 rounded-full border border-primary/60 bg-card px-2 py-0.5 text-[11px] font-medium text-primary"
+          className="pointer-events-none absolute right-3 top-2 z-10 rounded-full border border-primary/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
         >
           foco: Ctrl+Q sai
         </span>

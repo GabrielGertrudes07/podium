@@ -7,6 +7,13 @@ import { useSaida } from "@/hooks/useSaida";
 export const LARGURA_MODAL = { sm: 380, md: 480, lg: 640 } as const;
 export type TamanhoModal = keyof typeof LARGURA_MODAL;
 
+/**
+ * Plano 280: foco na janela. Fundo bem escurecido (sem backdrop-filter: lag em tela grande, ver acima), caixa com borda sutil e sombra forte.
+ * Todo diálogo do app usa estas duas classes (Modal, Marcar o print, paleta de comandos).
+ */
+export const FUNDO_MODAL = "bg-black/65";
+export const CAIXA_MODAL = "border border-border bg-superficie-2 shadow-[0_28px_80px_-12px_rgba(0,0,0,0.7),0_8px_24px_-8px_rgba(0,0,0,0.5)]";
+
 // Classes literais (o Tailwind só gera o que lê no código). Abaixo de 640 px o diálogo vira folha inferior.
 const CLASSE_LARGURA: Record<TamanhoModal, string> = {
   sm: "sm:max-w-[380px]",
@@ -60,7 +67,7 @@ interface Props {
 
 /**
  * Diálogo único do app (plano 26): largura por token, no máximo 80% da altura, corpo que rola com cabeçalho e rodapé fixos,
- * Esc fecha, foco preso e devolvido. Sem backdrop-filter (lag em tela grande). Abaixo de 640 px vira folha inferior.
+ * Esc fecha, foco preso e devolvido. Sem backdrop-filter (lag em tela grande): o foco vem do fundo escuro, da sombra e da borda. Abaixo de 640 px vira folha inferior.
  */
 export function Modal(p: Props) {
   const interna = useRef<HTMLDivElement>(null);
@@ -73,7 +80,7 @@ export function Modal(p: Props) {
   return (
     <div
       data-testid="modal-fundo"
-      className={cn("fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 max-sm:items-end max-sm:p-0", saindo ? "anim-fade-sai" : "anim-fade")}
+      className={cn("fixed inset-0 z-50 flex items-center justify-center", FUNDO_MODAL, "p-4 max-sm:items-end max-sm:p-0", saindo ? "anim-fade-sai" : "anim-fade")}
       onMouseDown={(e) => e.target === e.currentTarget && fechaNoFundo && fechar()}
     >
       <div
@@ -86,7 +93,8 @@ export function Modal(p: Props) {
         aria-describedby={p.descricao ? `${id}-d` : undefined}
         className={cn(
           saindo ? "anim-pop-sai" : "anim-pop",
-          "flex max-h-[80vh] w-full flex-col overflow-hidden rounded-[22px] border border-border/70 bg-card text-[13px] shadow-lg outline-none",
+          "flex max-h-[80vh] w-full flex-col overflow-hidden rounded-[22px] text-[13px] outline-none",
+          CAIXA_MODAL,
           CLASSE_LARGURA[tamanho],
           "max-sm:max-w-none max-sm:rounded-b-none max-sm:[&_button]:min-h-[44px]",
         )}

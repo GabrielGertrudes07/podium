@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Collector lê as transcrições (somente leitura) e grava o uso por mensagem no mesa.db.
@@ -32,7 +33,27 @@ type Collector struct {
 	// conta recalcula o histórico sem reler nada. Nil = sem atribuição por pasta (o vínculo do Podium segue valendo).
 	AccountRootsFn func() map[string][]string
 
+	// FullEvery (plano 244) é de quanto em quanto tempo uma passada ignora o cache de stat e confere todos os arquivos
+	// (rede de segurança contra arquivo reescrito com mesmo tamanho e mtime). Zero = 6 h.
+	FullEvery time.Duration
+	// Now é o relógio (teste); nil = time.Now.
+	Now func() time.Time
+
 	acct []acctRoot // mapa desta passada (mais específica primeiro)
+
+	// Plano 244: (mtime, size, inode, conta) de cada arquivo já conferido. Passada sem mudança não abre nem consulta o banco.
+	seen     map[string]statKey
+	lastFull time.Time
+	fullNow  bool // true na passada completa de segurança
+	// Opens conta arquivos abertos para leitura (teste e medição).
+	Opens int
+}
+
+type statKey struct {
+	mtime   int64
+	size    int64
+	ino     uint64
+	account string
 }
 
 // Result resume uma passada do coletor.
@@ -86,6 +107,7 @@ func (c *Collector) Run() (Result, error) {
 		claudeRoots, codexRoots = c.RootsFn()
 	}
 	note(c.syncAccounts())
+	c.beginPass()
 	for _, root := range claudeRoots {
 		note(walkJSONL(root, func(p string) bool { return true }, func(p string) {
 			note(c.ingest(p, "claude", &res, touched))
@@ -100,6 +122,22 @@ func (c *Collector) Run() (Result, error) {
 		res.Touched = append(res.Touched, ref)
 	}
 	return res, firstErr
+}
+
+func (c *Collector) beginPass() {
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	every := c.FullEvery
+	if every <= 0 {
+		every = 6 * time.Hour
+	}
+	c.fullNow = c.seen == nil || now().Sub(c.lastFull) >= every
+	if c.fullNow {
+		c.seen = map[string]statKey{}
+		c.lastFull = now()
+	}
 }
 
 func walkJSONL(root string, accept func(string) bool, fn func(string)) error {
@@ -135,10 +173,14 @@ func (c *Collector) ingest(path, agent string, res *Result, touched map[string]b
 	if err != nil {
 		return nil // sumiu entre a listagem e a leitura
 	}
+	account := c.accountOf(path)
+	key := statKey{mtime: st.ModTime().UnixNano(), size: st.Size(), ino: inodeOf(st), account: account}
+	if !c.fullNow && c.seen[path] == key {
+		return nil // nada mudou desde a última conferência
+	}
 	var fsx fileState
 	var sref, mdl, cwd sql.NullString
 	var head sql.NullString
-	account := c.accountOf(path)
 	err = c.Store.DB.QueryRow(`SELECT offset, session_ref, model, cwd, head FROM cost_file WHERE path=?`, path).Scan(&fsx.offset, &sref, &mdl, &cwd, &head)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -149,6 +191,7 @@ func (c *Collector) ingest(path, agent string, res *Result, touched map[string]b
 	if err != nil {
 		return err
 	}
+	c.Opens++
 	defer f.Close()
 	// Arquivo reescrito: ficou menor ou os primeiros bytes (já lidos) mudaram. Relê do começo; o id da mensagem
 	// evita duplicar.
@@ -156,6 +199,7 @@ func (c *Collector) ingest(path, agent string, res *Result, touched map[string]b
 		fsx = fileState{}
 	}
 	if fsx.offset == size {
+		c.seen[path] = key
 		return nil
 	}
 	if _, err := f.Seek(fsx.offset, io.SeekStart); err != nil {
@@ -321,6 +365,7 @@ func (c *Collector) ingest(path, agent string, res *Result, touched map[string]b
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	c.seen[path] = key
 	if added > 0 || off != fsx.offset {
 		res.Files++
 	}

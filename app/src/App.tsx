@@ -1,13 +1,13 @@
 import { tituloOuPadrao } from "@/lib/titulo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { HistoryItem, SearchHit, Session } from "@contrato/types";
+import type { HistoryItem, SearchHit, Session, PedidosLista } from "@contrato/types";
 import { Api, ApiError, type DaemonConfig } from "@/lib/api";
 import { budgetLevel, budgetPct, readCap, readDays, saveCap, type DayOption } from "@/lib/budget";
 import { CostStore } from "@/lib/costStore";
 import { cn } from "@/lib/cn";
 import { loadConfig, saveConfig } from "@/lib/config";
 import { applyTheme, nextTheme, readTheme, type ThemeChoice } from "@/lib/theme";
-import { childrenOf, executorasVivas } from "@/lib/sessions";
+import { childrenOf, executorasVivas, sessoesEsperando } from "@/lib/sessions";
 import { gravarLidas, lerLidas, marcador, marcarNaoLida, naoLida, proximaQuePrecisa, type Lidas } from "@/lib/proxima";
 import { teclasDe } from "@/lib/atalhos";
 import { AtalhosDialog } from "@/components/AtalhosDialog";
@@ -20,25 +20,29 @@ import type { Account } from "@contrato/types";
 import { acompanharMover, conferirMoverAposReconexao, lerEditor, modoDeMover, motivoDoDestino, motivoNaoForkar, motivoNaoMover, motivoSemPR, rotuloDoEditor, textoFalhaAoMover, urlDePR } from "@/lib/acoesSessao";
 import { formatPct, formatUsd } from "@/lib/format";
 import { useSessions } from "@/hooks/useSessions";
+import { ConexaoContext } from "@/lib/conexao";
 import { useLoginConcluido } from "@/hooks/useLoginConcluido";
 import { useQueue } from "@/hooks/useQueue";
 import { apagarRascunho, envioEmCurso, gravarRascunho, lerRascunho } from "@/lib/rascunho";
-import { destinoDaRotacao, moverRascunho, registrarContinuacao, type Continuacao } from "@/lib/troca";
+import { destinoDaRotacao, moverRascunho } from "@/lib/troca";
 import { ehCredencial } from "@/lib/credencial";
 import { useEsforcos } from "@/hooks/useEsforcos";
 import { useFuncionarios } from "@/hooks/useFuncionarios";
 import { FuncionariosView } from "@/components/FuncionariosView";
-import { EsforcosView } from "@/components/EsforcosView";
+import { InboxAgentes } from "@/components/agentes/InboxAgentes";
+import { useInboxAgentes } from "@/hooks/useInboxAgentes";
+import { FaixaPedidos } from "@/components/FaixaPedidos";
+import { pedidosDaFaixa } from "@/lib/pedidosDestino";
 import { useTelaAcesa } from "@/hooks/useTelaAcesa";
+import { useRetomadaAuto } from "@/hooks/useRetomadaAuto";
+import { useOrquestracaoAuto } from "@/hooks/useOrquestracaoAuto";
+import { useReinicioAuto, useTrocaContaAuto } from "@/hooks/useReinicioAuto";
+import { useViaRapidaAuto } from "@/hooks/useViaRapidaAuto";
 import { useSaudeDaemon } from "@/hooks/useSaudeDaemon";
 import { FaixasSaude } from "@/components/FaixasSaude";
-import { useReinicioAuto } from "@/hooks/useReinicioAuto";
-import { useViaRapidaAuto } from "@/hooks/useViaRapidaAuto";
 import { FaixaVersaoNova } from "@/components/FaixaVersaoNova";
-import { useRetomadaAuto } from "@/hooks/useRetomadaAuto";
 import { FaixaDreno } from "@/components/FaixaDreno";
-import { useOrquestracaoAuto } from "@/hooks/useOrquestracaoAuto";
-import { PreferenciasPainel } from "@/components/PreferenciasPainel";
+import { ConfiguracoesTela } from "@/components/configuracoes/ConfiguracoesTela";
 import { aplicarRetomada, seloRetomada, type RetomadaMap } from "@/lib/retomada";
 import { useCarregarModelos } from "@/lib/modelos";
 import { ConsumoDialog } from "@/components/ConsumoDialog";
@@ -46,8 +50,9 @@ import { diaEmSP, enviarPeloSistema, Notificador } from "@/lib/notify";
 import { useToday } from "@/hooks/useCost";
 import { BarraTelaInteira } from "@/components/BarraTelaInteira";
 import { CabecalhoSessao, type AbaSessao } from "@/components/CabecalhoSessao";
+import { PainelPedidos } from "@/components/PainelPedidos";
 import { ChatView, TerminalDeReserva } from "@/components/chat/ChatView";
-import { lembrarChat, sessoesQueForamChat } from "@/lib/chat/modo";
+import { estadoVoltarAoChat, lembrarChat } from "@/lib/chat/modo";
 import { Dashboard } from "@/components/Dashboard";
 import { ProximoTurno } from "@/components/ProximoTurno";
 import { SessionCostPanel } from "@/components/SessionCostPanel";
@@ -56,6 +61,7 @@ import { useEtapasDasExecutoras } from "@/hooks/useEtapasDasExecutoras";
 import { ArtifactsProvider, useArtifacts } from "@/components/artifacts/ArtifactsProvider";
 import { PainelArtifact } from "@/components/artifacts/PainelArtifact";
 import { GitPanel } from "@/components/GitPanel";
+import { DiffView } from "@/components/DiffView";
 import { SessionList } from "@/components/SessionList";
 import { Settings } from "@/components/Settings";
 import { AreaAnexo, bloquearArrasteForaDaArea } from "@/components/AreaAnexo";
@@ -72,10 +78,8 @@ import { useSetup } from "@/hooks/useSetup";
 import { essenciaisPendentes, type Etapa } from "@/lib/setup";
 import { esquentarContas, useAccounts } from "@/hooks/useAccounts";
 import { ContasView } from "@/components/ContasView";
-import { QueueView } from "@/components/QueueView";
-import { ParaVoce } from "@/components/ParaVoce";
+import { FaixaReinicioPendente } from "@/components/FaixaReinicioPendente";
 import { useStatusDaemon } from "@/hooks/useStatusDaemon";
-import { itensParaVoce } from "@/lib/paraVoce";
 import { OrquestradoraRail } from "@/components/OrquestradoraRail";
 import { fadeIn } from "@/lib/motion";
 import { SessionMenu, textoVoltarBloqueado } from "@/components/SessionMenu";
@@ -85,6 +89,7 @@ import { DesfazerAviso } from "@/components/DesfazerAviso";
 import { HistoryView } from "@/components/HistoryView";
 import { RenewDialog } from "@/components/RenewDialog";
 import { CommandPalette } from "@/components/CommandPalette";
+import { destacarQuandoCarregar, termosDoAchado } from "@/lib/destaque";
 import { Timeline } from "@/components/Timeline";
 import { Divisoria } from "@/components/Divisoria";
 import { Tour } from "@/components/Tour";
@@ -93,16 +98,13 @@ import { PASSOS_DESKTOP } from "@/lib/tour";
 import { EditorDialog } from "@/components/EditorDialog";
 import { MoverContaDialog } from "@/components/MoverContaDialog";
 import { useColunas } from "@/hooks/useColunas";
+import { usePreviaApp } from "@/hooks/usePreviaApp";
+import { BotaoRodar } from "@/components/previa/BotaoRodar";
+import { CartaoVerRodando } from "@/components/previa/CartaoVerRodando";
 import type { Acao } from "@/lib/historico";
 
 /** Ícones da barra lateral (traço estilo Lucide, plano 86). */
 const ICONES_TELA = {
-  paravoce: (
-    <>
-      <path d="M4 13h4l1.5 3h5L16 13h4" />
-      <path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z" />
-    </>
-  ),
   sessoes: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -110,13 +112,6 @@ const ICONES_TELA = {
     </>
   ),
   dashboard: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
-  esforcos: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="5" />
-      <circle cx="12" cy="12" r="1" />
-    </>
-  ),
   funcionarios: (
     <>
       <circle cx="12" cy="8" r="3.5" />
@@ -189,12 +184,16 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   const statusDaemon = useStatusDaemon(cfg); // plano 93: reinício pendente
   const esforcos = useEsforcos(cfg); // plano 59B: esforços e o cartão de aprovação
   const funcionarios = useFuncionarios(cfg); // plano 68
+  const inboxAgentes = useInboxAgentes(api); // plano 155
   const tela = useTelaAcesa(cfg);
-  const saudeDaemon = useSaudeDaemon(cfg); // plano 28: faixas de hooks fora do ar e daemon velho
+  // Plano 276: o ponto de erro do botão Configurações volta a olhar também as chaves de ajuste automático (a tela nova lê pelo catálogo).
   const retomadaAuto = useRetomadaAuto(cfg);
   const orquestracaoAuto = useOrquestracaoAuto(cfg);
-  const viaRapidaAuto = useViaRapidaAuto(cfg); // plano 78: via rápida para PR pequeno só de app (ligada/desligada)
-  const reinicioAuto = useReinicioAuto(cfg); // plano 75: reiniciar sozinho (perguntar | quando ocioso | dreno | nunca)
+  const viaRapidaAuto = useViaRapidaAuto(cfg);
+  const trocaContaAuto = useTrocaContaAuto(cfg);
+  const reinicioAuto = useReinicioAuto(cfg);
+  const erroConfig = tela.fase === "erro" || retomadaAuto.fase === "erro" || orquestracaoAuto.vista.fase === "erro" || reinicioAuto.vista.fase === "erro" || trocaContaAuto.vista.fase === "erro" || viaRapidaAuto.vista.fase === "erro";
+  const saudeDaemon = useSaudeDaemon(cfg); // plano 28: faixas de hooks fora do ar e daemon velho
   useCarregarModelos(cfg); // plano 59A: modelos e janelas de contexto vêm do daemon
   const moverVisto = useRef<Record<string, string>>({}); // plano 52: sessão -> conta de destino do mover em curso (vem do moving_to)
   const [retomadas, setRetomadas] = useState<RetomadaMap>({}); // plano 42: última retomada automática por sessão
@@ -210,17 +209,15 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
       }),
     [cfg],
   );
-  const { map, state, message, reload } = useSessions(cfg, undefined, {
+  const { map, state, message, ultimaAtualizacao, reload } = useSessions(cfg, undefined, {
     onEvent: (e) => {
       store.onEvent(e);
       queue.onEvent(e);
       esforcos.onEvent(e);
       funcionarios.onEvent(e);
       notificador.evento(e);
-      // Plano 22: o daemon trocou sozinho a sessão que passou do teto de contexto (abriu a nova e encerrou a antiga). Guarda de onde a
-      // nova veio (aviso "Continuou em nova sessão") e leva o texto não enviado junto. Só segue quem estava olhando a antiga;
+      // Plano 22: o daemon trocou sozinho a sessão que passou do teto de contexto (abriu a nova e encerrou a antiga). Leva o texto não enviado junto. Só segue quem estava olhando a antiga;
       // recarrega antes para a nova existir no mapa (senão a seleção cairia na primeira sessão).
-      setContinuacoes((c) => registrarContinuacao(c, e));
       moverRascunho(e, lerRascunho, gravarRascunho, apagarRascunho, envioEmCurso);
       const destino = destinoDaRotacao(e, olhando.current.id);
       if (destino) void reload().then(() => setSelectedId(destino));
@@ -243,15 +240,26 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
       void funcionarios.reload();
     },
   });
-  const [view, setView] = useState<"sessoes" | "paravoce" | "dashboard" | "fila" | "esforcos" | "funcionarios" | "historico" | "contas">(() => (location.hash === "#esforcos" ? "esforcos" : "sessoes")); // #esforcos: o link do aviso de aprovação abre a aba
+  const semConexao = state === "sem_conexao" || state === "fora_do_ar"; // plano 237: ações que dependem do daemon ficam paradas, com motivo
+  const conexao = useMemo(() => ({ semConexao, ultimaAtualizacao }), [semConexao, ultimaAtualizacao]);
+  const [view, setView] = useState<"sessoes" | "dashboard" | "funcionarios" | "historico" | "contas" | "configuracoes">("sessoes");
   const [perfilAberto, setPerfilAberto] = useState(false);
   const perfis = usePerfis();
   const contasPlano = useAccounts(cfg, view === "dashboard" || perfilAberto); // plano 22: total por conta na aba Custo
-  const esperando = queue.fila.pendentes.length;
-  const paraVoce = useMemo(() => itensParaVoce(queue.fila.pendentes, Object.values(map), statusDaemon.status), [queue.fila.pendentes, map, statusDaemon.status]);
+  const esperandoDono = useMemo(() => sessoesEsperando(map, queue.fila.pendentes), [map, queue.fila.pendentes]); // plano 175
+  const idsEsperando = useMemo(() => new Set(esperandoDono.map((x) => x.id)), [esperandoDono]);
+  // Plano 241/285: a contagem do ícone da barra de menus = pedidos pendentes + sessões que precisam do dono sem pedido próprio + reinício pendente.
+  const contagemIcone = useMemo(() => {
+    const comPedido = new Set(queue.fila.pendentes.map((p) => p.session_id));
+    const soSessao = Object.values(map).filter((s) => s.status === "precisa_voce" && !comPedido.has(s.id)).length;
+    return queue.fila.pendentes.length + soSessao + (statusDaemon.status?.restart_pending ? 1 : 0);
+  }, [queue.fila.pendentes, map, statusDaemon.status]);
+  useEffect(() => {
+    void window.podium?.enviarContagem?.(contagemIcone).catch(() => {});
+  }, [contagemIcone]);
+  useEffect(() => window.podium?.aoIrParaSessoes?.(() => setView("sessoes")), []);
   const [tab, setTab] = useState<AbaSessao>("terminal");
   const [aviso, setAviso] = useState<string | null>(null);
-  const [continuacoes, setContinuacoes] = useState<Record<string, Continuacao>>({}); // plano 22: sessão nova → de onde ela continua
   // Plano 64: o login terminou (a conta passou a ter login): a sessão de login se encerra sozinha e o cartão da conta atualiza.
   useLoginConcluido({
     cfg,
@@ -278,6 +286,19 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   // O término de sessão só notifica se a sessão já era conhecida: o mapa carregado vira a base.
   useEffect(() => notificador.semeia(Object.values(map)), [map, notificador]);
   const [selectedId, setSelectedId] = useState<string | null>(() => localStorage.getItem("podium.selected"));
+  // Plano 175: link de aviso `#sessao=<id>` abre a sessão (a aba Fila saiu).
+  useEffect(() => {
+    const abrir = () => {
+      const m = /^#sessao=([0-9a-f-]+)$/.exec(location.hash);
+      if (!m) return;
+      setView("sessoes");
+      setSelectedId(m[1]);
+      history.replaceState(history.state, "", location.pathname + location.search);
+    };
+    abrir();
+    window.addEventListener("hashchange", abrir);
+    return () => window.removeEventListener("hashchange", abrir);
+  }, []);
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [novaAberta, setNovaAberta] = useState(false);
   const [novaInicial, setNovaInicial] = useState<InicialNovaSessao | undefined>(undefined); // plano 13: abre pré-preenchida pela sessão de origem
@@ -383,7 +404,13 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   const abaBase: AbaSessao = tab === "chat" && !expandida ? "terminal" : tab === "linha" && !ehOrquestradora ? "terminal" : tab;
   const abaAtual: AbaSessao = ehChat ? (abaBase === "terminal" && !reserva ? "conversa" : abaBase) : abaBase === "conversa" ? "terminal" : abaBase;
   const abasBase = expandida ? (["terminal", "custo", "chat"] as const) : ehOrquestradora ? (["terminal", "custo", "linha"] as const) : (["terminal", "custo"] as const);
-  const abas: readonly AbaSessao[] = ehChat ? ["conversa", ...abasBase] : abasBase;
+  // Plano 268: em sessão de chat a aba Terminal sai (o terminal é a reserva, aberta por "Abrir terminal" no menu ⋯ ou pelo fluxo do chat).
+  const abas: readonly AbaSessao[] = ehChat ? ["conversa", ...abasBase.filter((a) => a !== "terminal")] : abasBase;
+  const [pedidosDono, setPedidosDono] = useState<PedidosLista | null | "carregando">(null);
+  const abrirPedidos = () => {
+    setPedidosDono("carregando");
+    api.getPedidosDono().then(setPedidosDono, () => { setPedidosDono(null); setAviso("Não consegui ler os seus pedidos."); });
+  };
   const escolherAba = (a: AbaSessao) => {
     setReserva(a === "terminal");
     setTab(a);
@@ -405,7 +432,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
       setTrocandoModo(false);
     }
   };
-  const voltaAoChat = !!selected && selected.mode === "terminal" && selected.agent === "claude" && selected.status === "parada" && sessoesQueForamChat().has(selected.id);
+  const voltaAoChat = selected ? estadoVoltarAoChat(selected) : null;
   // Largura das colunas laterais (item A do plano 14): a tira da orquestradora tem 64 px (md:w-16).
   const colunas = useColunas(expandida ? 64 : 0);
   // Plano 67d: o painel de prévia ocupa o lugar da coluna Executoras enquanto estiver aberto para a sessão cuja conversa está na tela.
@@ -413,6 +440,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   const sessaoDoPainel = abaAtual === "chat" && root ? root.id : ehChat ? (selected?.id ?? null) : null;
   const painelDaSessao = sessaoDoPainel ? artifacts.painelDe(sessaoDoPainel) : null;
   const painelAberto = !!painelDaSessao?.aberto;
+  const previaApp = usePreviaApp(cfg, ehChat ? (selected?.id ?? null) : null); // plano 180
   const painelExpandido = !!painelDaSessao?.expandido;
   // Plano 84 (R2-6): sem orquestradora nem filha, e sem painel de prévia aberto, a coluna da direita (e a alça dela) não existe.
   const temColunaDireita = (painelAberto && !!sessaoDoPainel) || temExecutoras(root, executors);
@@ -501,6 +529,19 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
+  // ⌘, abre as Configurações (desenho das Configurações). Fora do terminal: Ctrl+, é da sessão.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.altKey && !e.ctrlKey && e.key === ",") {
+        e.preventDefault();
+        setView("configuracoes");
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  // Plano 217: pastas dos projetos (sem os worktrees das executoras) para o seletor Escopo das Configurações.
+  const projetosConhecidos = useMemo(() => [...new Set(Object.values(map).map((s) => s.folder).filter((p) => !!p && !p.includes("/.claude/worktrees/")))].sort(), [map]);
   const centro = useRef<HTMLElement>(null);
   // Plano 27: o terminal montado (para anexar arquivo solto em qualquer parte da área da sessão) e o bloqueio do
   // arraste de arquivo fora dela (a janela não abre o arquivo no lugar do app).
@@ -646,6 +687,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   // Plano 38: abrir o PR no navegador, abrir a pasta no editor e mover de conta. Todo erro vira texto na tela.
   const temEditor = !!window.podium?.abrirNoEditor; // só na casca Electron: no PWA/celular o item some
   const [editorAberto, setEditorAberto] = useState(false);
+  const [diffAberto, setDiffAberto] = useState(false);
   const [movendo, setMovendo] = useState<{ session: Session; enviando: boolean; erro: string } | null>(null);
 
   async function abrirPR(url: string) {
@@ -678,9 +720,9 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
     await abrirPR((fresca.git ?? s.git)!.pr!.url);
   }
 
-  async function abrirNoEditor(s: Session) {
+  async function abrirNoEditor(s: Session, escolhido?: string) {
     if (!window.podium?.abrirNoEditor) return;
-    const editor = lerEditor();
+    const editor = (escolhido as ReturnType<typeof lerEditor> | undefined) ?? lerEditor();
     const abrindo = `Abrindo “${s.title}” no ${rotuloDoEditor(editor)}…`;
     setAviso(abrindo);
     try {
@@ -818,13 +860,6 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
     return () => window.removeEventListener("keydown", k);
   });
 
-  /** Plano 22: o aviso "Continuou em nova sessão" do chat; a antiga está encerrada, então o link abre o Histórico filtrado pelo título dela. */
-  const avisoContinuou = (id: string) => {
-    const c = continuacoes[id];
-    if (!c) return undefined;
-    const titulo = map[c.antigaId]?.title;
-    return { tituloAntiga: titulo, onAbrirAntiga: titulo ? () => abrirHistorico(titulo) : undefined };
-  };
   const abrirHistorico = (q = "") => {
     setBuscaHistorico(q);
     setView("historico");
@@ -878,7 +913,6 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
     { id: "proxima", rotulo: "Ir para a próxima sessão que precisa de você", chaves: "espaço esperando pergunta parada terminou aviso", atalho: teclasDe("proxima") },
     { id: "historico", rotulo: "Abrir o Histórico", chaves: "sessões encerradas renovar reabrir" },
     { id: "custo", rotulo: "Ir para o Dashboard de custo", chaves: "dashboard gasto" },
-    { id: "fila", rotulo: "Ir para a Fila", chaves: "pedidos decisão" },
     { id: "abrir-pr", rotulo: "Abrir o PR da sessão no navegador", chaves: "github pull request", atalho: teclasDe("abrir-pr") },
     ...(temEditor
       ? [
@@ -908,7 +942,6 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
     else if (id === "proxima") irParaProxima();
     else if (id === "historico") abrirHistorico();
     else if (id === "custo") setView("dashboard");
-    else if (id === "fila") setView("fila");
     else if (id === "primeiros-passos") abrirPassos();
     else if (id === "tour") {
       setView("sessoes"); // o tour explica a tela de Sessões; o Tour só mede os alvos depois que ela está montada
@@ -936,8 +969,11 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   const aoEscolherSessao = (hit: SearchHit, q: string) => {
     setPaletaAberta(false);
     // Viva: seleciona. Encerrada: não há terminal para abrir, vai para o Histórico com a busca preenchida.
-    if (map[hit.session_id] && map[hit.session_id].status !== "encerrada") abrirTerminal(hit.session_id);
-    else abrirHistorico(q);
+    if (map[hit.session_id] && map[hit.session_id].status !== "encerrada") {
+      abrirTerminal(hit.session_id);
+      // Achado no texto da conversa (plano 147): rola até a mensagem e a marca, assim que a conversa carregar.
+      if (hit.msg_ord) destacarQuandoCarregar(() => document.querySelector('[data-testid="chat-rolagem"]'), termosDoAchado(hit.snippet, q), hit.role);
+    } else abrirHistorico(q);
   };
   const abrirSessao = (id: string) => {
     setSelectedId(id);
@@ -971,8 +1007,9 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
   }
 
   return (
+    <ConexaoContext.Provider value={conexao}>
     <div data-testid="shell" className="flex h-full w-full">
-      <header data-testid="barra-lateral" className={cn("relative z-20 flex w-[76px] flex-none flex-col items-center border-r border-border bg-card/60 py-3", telaInteira && "invisible")}>
+      <header data-testid="barra-lateral" className={cn("relative z-20 flex w-[76px] flex-none flex-col items-center bg-superficie-0 py-3", telaInteira && "invisible")}>
         <span className="sr-only">Podium</span>
         <button
           type="button"
@@ -990,8 +1027,8 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
           )}
         </button>
         <nav aria-label="Telas" data-tour="telas" className="flex w-full flex-col items-center gap-1 px-1.5">
-          {(["sessoes", "paravoce", "dashboard", "esforcos", "funcionarios", "historico", "contas"] as const).map((v) => {
-            const rotulo = v === "sessoes" ? "Sessões" : v === "paravoce" ? "Para você" : v === "dashboard" ? "Dashboard" : v === "historico" ? "Histórico" : v === "contas" ? "Contas" : v === "funcionarios" ? "Funcionários" : "Esforços";
+          {(["sessoes", "dashboard", "funcionarios", "historico", "contas"] as const).map((v) => {
+            const rotulo = v === "sessoes" ? "Sessões" : v === "dashboard" ? "Dashboard" : v === "historico" ? "Histórico" : v === "contas" ? "Contas" : "Agentes";
             return (
               <button
                 key={v}
@@ -999,28 +1036,19 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
                 aria-pressed={view === v}
                 onClick={() => (v === "historico" ? abrirHistorico() : setView(v))}
                 className={cn(
-                  "relative flex w-full min-h-[44px] flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground motion-reduce:transition-none",
-                  view === v && "bg-primary/12 text-foreground",
+                  "relative flex w-full min-h-[44px] flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-superficie-3/60 hover:text-foreground motion-reduce:transition-none",
+                  view === v && "bg-superficie-3 text-foreground",
                 )}
               >
-                {view === v && <span aria-hidden="true" className="absolute -left-1.5 bottom-2 top-2 w-[3px] rounded-r-full bg-primary" />}
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn(view === v && "text-primary")}>
+                                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" >
                   {ICONES_TELA[v]}
                 </svg>
                 <span>{rotulo}</span>
-                {v === "paravoce" && paraVoce.total > 0 && (
+                {v === "sessoes" && esperandoDono.length > 0 && (
                   <>
-                    <span className="sr-only">{` (${paraVoce.total})`}</span>
-                    <span aria-hidden="true" className="absolute right-2 top-1 min-w-[16px] rounded-full bg-wait px-1 text-center text-[10px] font-semibold leading-4 text-black">
-                      {paraVoce.total > 99 ? "99+" : paraVoce.total}
-                    </span>
-                  </>
-                )}
-                {v === "esforcos" && esforcos.esperando > 0 && (
-                  <>
-                    <span className="sr-only">{` (${esforcos.esperando})`}</span>
-                    <span aria-hidden="true" className="absolute right-2 top-1 min-w-[16px] rounded-full bg-wait px-1 text-center text-[10px] font-semibold leading-4 text-black">
-                      {esforcos.esperando > 99 ? "99+" : esforcos.esperando}
+                    <span className="sr-only">{` (${esperandoDono.length} ${esperandoDono.length === 1 ? "sessão espera" : "sessões esperam"} você)`}</span>
+                    <span data-testid="indicador-sessoes" aria-hidden="true" className="absolute right-2 top-1 min-w-[16px] rounded-full bg-muted px-1 text-center text-[10px] font-semibold leading-4 text-foreground">
+                      {esperandoDono.length > 99 ? "99+" : esperandoDono.length}
                     </span>
                   </>
                 )}
@@ -1028,32 +1056,6 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
             );
           })}
         </nav>
-        {/* Fila fora do <nav> "Telas" (plano 70 E): é a entrada dos pedidos, não uma aba; rótulo sempre visível, contador ao lado. */}
-        <button
-          type="button"
-          onClick={() => setView("fila")}
-          aria-pressed={view === "fila"}
-          aria-label={esperando === 0 ? "Fila: nada esperando você" : `Fila: ${esperando} ${esperando === 1 ? "pedido espera" : "pedidos esperam"} você`}
-          title="Pedidos esperando a sua decisão"
-          data-tour="fila"
-          className={cn(
-            "relative mx-1.5 mt-1 flex min-h-[44px] w-[calc(100%-12px)] flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground motion-reduce:transition-none",
-            view === "fila" && "bg-primary/12 text-foreground",
-          )}
-        >
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn(view === "fila" && "text-primary")}>
-            <path d="M10.268 21a2 2 0 0 0 3.464 0" />
-            <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
-          </svg>
-          <span data-testid="sino-rotulo" aria-hidden="true">
-            Fila
-          </span>
-          {esperando > 0 && (
-            <span data-testid="sino-contador" aria-hidden="true" className="absolute right-2 top-1 min-w-[16px] rounded-full bg-wait px-1 text-center text-[10px] font-semibold leading-4 text-black">
-              {esperando > 99 ? "99+" : esperando}
-            </span>
-          )}
-        </button>
         <span className="flex-1" />
         <div className="flex w-full flex-col items-center gap-1.5 px-1">
           <div
@@ -1071,26 +1073,31 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
             <span aria-hidden="true" className="text-[9px] uppercase tracking-wider">
               hoje
             </span>
-            <span aria-hidden="true" className={cn("text-[11px] font-semibold tabular-nums", nivel !== "atencao" && nivel !== "estourado" && "text-run")}>
+            <span aria-hidden="true" className={cn("text-[11px] font-semibold tabular-nums", nivel !== "atencao" && nivel !== "estourado" && "text-muted-foreground")}>
               {hoje === null ? "—" : formatUsd(hoje).replace("US$", "").trim()}
             </span>
           </div>
-          <PreferenciasPainel
-            lateral
-            cfg={cfg}
-            tema={theme}
-            onTema={setTheme}
-            tela={tela}
-            onTela={(ligar) => void tela.alternar(ligar)}
-            retomada={retomadaAuto}
-            onRetomada={(ligar) => void retomadaAuto.alternar(ligar)}
-            orquestracao={orquestracaoAuto.vista}
-            onOrquestracao={(m) => void orquestracaoAuto.definir(m)}
-            reinicio={reinicioAuto.vista}
-            onReinicio={(v) => void reinicioAuto.definir(v)}
-            viaRapida={viaRapidaAuto.vista}
-            onViaRapida={(l) => void viaRapidaAuto.alternar(l)}
-          />
+          <button
+            type="button"
+            data-tour="preferencias"
+            aria-pressed={view === "configuracoes"}
+            title="Configurações (⌘,): tema, avisos, tela acesa, orquestração e tudo que o Podium permite ajustar"
+            onClick={() => setView("configuracoes")}
+            className={cn(
+              "relative flex min-h-[44px] w-full flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-medium leading-tight transition-colors before:absolute before:-inset-1 before:content-[''] motion-reduce:transition-none",
+              view === "configuracoes" ? "bg-superficie-3 text-foreground" : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+            )}
+          >
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0" />
+              <circle cx="16" cy="6" r="2" />
+              <circle cx="8" cy="12" r="2" />
+              <circle cx="18" cy="18" r="2" />
+            </svg>
+            <span>Configurações</span>
+            {erroConfig && <span data-testid="ponto-erro" aria-hidden="true" className="absolute right-1 top-0.5 h-2.5 w-2.5 rounded-full border border-card bg-err" />}
+            {erroConfig && <span className="sr-only"> (há um problema: abra para ver)</span>}
+          </button>
           <IconeChave aria-label="Tour de primeiro uso" title="Tour de primeiro uso: o que é cada parte da tela" data-tour="refazer-tour" onClick={() => tour.abrir()}>
             {ICONES.ajuda}
           </IconeChave>
@@ -1104,7 +1111,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
           data-testid="aviso-teto"
           className={cn(
             "mx-4 mt-3 rounded-xl border px-4 py-2",
-            nivel === "estourado" ? "border-err/50 bg-err/10 text-err" : "border-wait/50 bg-wait/10 text-wait-text",
+            nivel === "estourado" ? "border-err/50 bg-err/10 text-err" : "border-aviso-borda bg-aviso text-aviso-texto",
           )}
         >
           {nivel === "estourado" ? "Teto diário ultrapassado: " : "Perto do teto diário: "}
@@ -1113,7 +1120,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
       )}
 
       {essencialFalta && passosDispensado && (
-        <div role="status" data-testid="aviso-primeiros-passos" className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text">
+        <div role="status" data-testid="aviso-primeiros-passos" className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto">
           <span className="min-w-0 flex-1">Ainda falta o essencial para abrir sessões: {essenciaisPendentes(setup.relatorio!).map((i) => i.titulo).join(" · ")}.</span>
           <Button onClick={() => abrirPassos()} className="min-h-[44px]">
             Abrir Primeiros passos
@@ -1123,16 +1130,17 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
 
       <FaixasSaude faixas={saudeDaemon} />
       <FaixaDreno status={statusDaemon.status} />
+      <FaixaReinicioPendente status={statusDaemon.status} sessoes={Object.values(map)} api={api} onStatusReload={() => void statusDaemon.reload()} />
       <FaixaVersaoNova />
 
-      {tela.fase === "erro" && (
+      {tela.fase === "erro" && !semConexao && (
         <div role="alert" data-testid="aviso-tela-acesa" className="mx-4 mt-3 rounded-xl border border-err/50 bg-err/10 px-4 py-2 text-err">
           Tela acesa: {tela.erro}
         </div>
       )}
 
       {aviso && (
-        <div role="alert" data-testid="aviso-orquestradora" className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text">
+        <div role="alert" data-testid="aviso-orquestradora" className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto">
           <span className="min-w-0 flex-1">{aviso}</span>
           <Button variant="ghost" onClick={() => setAviso(null)} className="min-h-[44px]">
             Fechar
@@ -1140,71 +1148,47 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
         </div>
       )}
 
-      {state !== "ok" && (
-        <div
-          role="status"
-          className={
-            "mx-4 mt-3 rounded-xl border px-4 py-2 " +
-            (state === "fora_do_ar" ? "border-err/50 bg-err/10 text-err" : "border-border bg-muted text-muted-foreground")
-          }
-        >
-          {state === "carregando" ? "Carregando sessões…" : message}
+      {semConexao ? (
+        <div role="status" data-testid="faixa-sem-conexao" className="mx-4 mt-3 flex items-center gap-3 rounded-xl border border-err/50 bg-err/10 px-4 py-2 text-err">
+          <span className="min-w-0 flex-1">
+            O Podium parou de responder. Tentando de novo…{ultimaAtualizacao ? ` Última atualização ${ultimaAtualizacao}.` : ""}
+          </span>
+          <Button onClick={() => abrirPassos()} className="min-h-[44px]">
+            Abrir diagnóstico
+          </Button>
         </div>
+      ) : (
+        state !== "ok" && (
+          <div role="status" className="mx-4 mt-3 rounded-xl border border-border bg-muted px-4 py-2 text-muted-foreground">
+            {state === "carregando" ? "Carregando sessões…" : message}
+          </div>
+        )
       )}
 
-      {view === "paravoce" ? (
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Para você">
-          <ParaVoce
-            itens={paraVoce}
-            fila={queue.fila}
-            carga={queue.carga}
-            message={queue.message}
-            sessions={map}
-            api={api}
-            onDecided={queue.decidido}
-            onReload={() => void queue.reload()}
-            onOpenSession={abrirTerminal}
-            onStatusReload={() => void statusDaemon.reload()}
-          />
-        </main>
-      ) : view === "fila" ? (
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Fila">
-          <QueueView
-            fila={queue.fila}
-            carga={queue.carga}
-            message={queue.message}
-            sessions={map}
-            api={api}
-            onDecided={queue.decidido}
-            onReload={() => void queue.reload()}
-            onOpenSession={abrirTerminal}
-          />
-        </main>
-      ) : view === "esforcos" ? (
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Esforços">
-          <EsforcosView
-            lista={esforcos.lista}
-            carga={esforcos.carga}
-            message={esforcos.message}
-            api={api}
-            onAtualizado={esforcos.atualizado}
-            onReload={() => void esforcos.reload()}
-            onOpenSession={abrirTerminal}
-          />
-        </main>
-      ) : view === "funcionarios" ? (
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Funcionários">
+      {view === "funcionarios" ? (
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Agentes">
+          {(inboxAgentes.itens.length > 0 || inboxAgentes.carga === "erro") && (
+            <div className="mb-4 max-h-[40%] shrink-0 overflow-y-auto">
+              <InboxAgentes itens={inboxAgentes.itens} carga={inboxAgentes.carga} message={inboxAgentes.message} api={api} onReload={() => void inboxAgentes.reload()} />
+            </div>
+          )}
           <FuncionariosView
             lista={funcionarios.lista}
             resumo={funcionarios.resumo}
             carga={funcionarios.carga}
             message={funcionarios.message}
             tick={funcionarios.tick}
+            ticks={funcionarios.ticks}
+            metricas={funcionarios.metricas}
             api={api}
             onAtualizado={funcionarios.atualizado}
             onReload={() => void funcionarios.reload()}
             onOpenSession={abrirTerminal}
           />
+        </main>
+      ) : view === "configuracoes" ? (
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-superficie-0 px-8 py-6" aria-label="Configurações">
+          <ConfiguracoesTela cfg={cfg} tema={theme} onTema={setTheme} tela={tela} onTela={(ligar) => void tela.alternar(ligar)} projetos={projetosConhecidos} onSalvarConexao={onReconfigure} />
         </main>
       ) : view === "contas" ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-8 py-6" aria-label="Contas">
@@ -1249,7 +1233,10 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
         {expandida && root ? (
           <OrquestradoraRail parent={root} onBack={() => setSelectedId(root.id)} />
         ) : (
-          <SessionList map={map} selectedId={root?.id ?? null} onSelect={setSelectedId} onFocarTerminal={entrarTelaInteira} onSetOrchestrator={(s, on) => alternarOrquestradora(s, on)} onRename={(s, t) => void renomear(s, t)} onEnd={(s) => setEncerrando({ session: s, modo: "confirmar", enviando: false })} onCopyId={(s) => void copiarId(s)} onAbrirPR={(s) => void abrirPRDaSessao(s)} onAbrirEditor={temEditor ? (s) => void abrirNoEditor(s) : undefined} onMover={iniciarMover} onNaoLida={marcarComoNaoLida} naoLidas={naoLidas} onFork={(s, wt) => void forkar(s, wt)} onNovaNestaPasta={(s) => { setNovaInicial({ account: s.account, agent: s.agent, model: s.model, effort: s.effort, folder: s.folder, modo: s.mode ?? "terminal" }); setNovaAberta(true); }} onNova={() => { setNovaInicial(undefined); setNovaAberta(true); }} carregando={state === "carregando"} />
+          <>
+          <FaixaPedidos topo cfg={cfg} itens={pedidosDaFaixa(queue.fila.pendentes, map, null)} sessao="" onDecidido={queue.decidido} />
+          <SessionList map={map} selectedId={root?.id ?? null} onSelect={setSelectedId} onFocarTerminal={entrarTelaInteira} onSetOrchestrator={(s, on) => alternarOrquestradora(s, on)} onRename={(s, t) => void renomear(s, t)} onEnd={(s) => setEncerrando({ session: s, modo: "confirmar", enviando: false })} onCopyId={(s) => void copiarId(s)} onAbrirPR={(s) => void abrirPRDaSessao(s)} onAbrirEditor={temEditor ? (s) => void abrirNoEditor(s) : undefined} onMover={iniciarMover} onNaoLida={marcarComoNaoLida} naoLidas={naoLidas} esperando={idsEsperando} onFork={(s, wt) => void forkar(s, wt)} onNovaNestaPasta={(s) => { setNovaInicial({ account: s.account, agent: s.agent, model: s.model, effort: s.effort, folder: s.folder, modo: s.mode ?? "terminal" }); setNovaAberta(true); }} onNova={() => { setNovaInicial(undefined); setNovaAberta(true); }} carregando={state === "carregando"} />
+          </>
         )}
         {expandida ? (
           <span aria-hidden="true" className="hidden w-px flex-none bg-border md:block" />
@@ -1261,7 +1248,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
           termRef={termRef}
           ref={centro}
           className={cn(
-            "flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden bg-card transition-colors motion-reduce:transition-none",
+            "flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden bg-superficie-1 transition-colors motion-reduce:transition-none",
             telaInteira && "fixed inset-0 z-40 min-h-0",
             emFoco ? "border-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.7)]" : "border-border",
           )}
@@ -1290,8 +1277,9 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
                   onCancelar={() => setEditandoCab(false)}
                   acoes={
                     <>
-                    {voltaAoChat && (
-                      <Button onClick={() => void trocarModo(selected, "chat")} carregando={trocandoModo} title="Volta a conversar pelo chat (a sessão está parada)" className="min-h-[44px] flex-none md:min-h-[32px]">
+                    {ehChat && sessaoDoPainel === selected.id && <BotaoRodar sessionId={selected.id} uso={previaApp} />}
+                    {voltaAoChat?.visivel && (
+                      <Button onClick={() => void trocarModo(selected, "chat")} carregando={trocandoModo} disabled={!voltaAoChat.habilitado} title={voltaAoChat.motivo} className="min-h-[44px] flex-none md:min-h-[32px]">
                         Voltar ao chat
                       </Button>
                     )}
@@ -1330,9 +1318,13 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
                 />
               )}
               {!telaInteira && <GitPanel key={`git-${selected.id}`} cfg={cfg} session={selected} onChanged={() => void reload()} onAbrirPR={(u) => void abrirPR(u)} />}
+              {ehChat && (selected.status === "parada" || selected.status === "encerrada") && <CartaoVerRodando sessionId={selected.id} uso={previaApp} />}
+              {/* Expandida: a lista some (vira a tira da orquestradora) e levaria junto a faixa dos pedidos sem sessão; ela aparece aqui para não ficarem sem tela. */}
+              {!telaInteira && expandida && <FaixaPedidos topo cfg={cfg} itens={pedidosDaFaixa(queue.fila.pendentes, map, null)} sessao="" onDecidido={queue.decidido} />}
+              {!telaInteira && <FaixaPedidos cfg={cfg} itens={pedidosDaFaixa(queue.fila.pendentes, map, selected.id)} sessao={selected.title} onDecidido={queue.decidido} />}
               {/* O chat da sessão fica montado (oculto) fora da aba Conversa: trocar de aba não derruba a conexão nem perde o que se digitou. */}
               {ehChat && (
-                <ChatView key={`chat-${selected.id}`} cfg={cfg} session={selected} onRotacionou={(id) => void reload().then(() => setSelectedId(id))} onNovaComResumo={() => setRenovando({ session_id: selected.id, title: selected.title, area: selected.area, agent: selected.agent, model: selected.model, account: selected.account, summary: null, orchestrator: selected.orchestrator, context_tokens: selected.context_tokens, cost_usd: selected.cost_usd, ended_at: selected.ended_at ?? "" })} fila={filaDoChat} continuou={avisoContinuou(selected.id)} credencial={{ itens: queue.fila.pendentes.filter((i) => ehCredencial(i) && i.session_id === selected.id), onDecidido: queue.decidido }} ativa={abaAtual === "conversa"} handleRef={termRef} onAbrirFila={() => setView("fila")} onAbrirTerminal={() => escolherAba("terminal")} esforcos={{ lista: esforcos.lista, onAtualizado: esforcos.atualizado, onReload: () => void esforcos.reload() }} />
+                <ChatView key={`chat-${selected.id}`} cfg={cfg} session={selected} onRotacionou={(id) => void reload().then(() => setSelectedId(id))} fila={filaDoChat} credencial={{ itens: queue.fila.pendentes.filter((i) => ehCredencial(i) && i.session_id === selected.id), onDecidido: queue.decidido }} ativa={abaAtual === "conversa"} handleRef={termRef} onAbrirTerminal={() => escolherAba("terminal")} esforcos={{ lista: esforcos.lista, onAtualizado: esforcos.atualizado, onReload: () => void esforcos.reload() }} />
               )}
               {abaAtual === "conversa" ? null : abaAtual === "terminal" && ehChat ? (
                 <TerminalDeReserva session={selected} ocupada={selected.status !== "parada"} trocando={trocandoModo} erro={erroModo} onAbrir={() => void trocarModo(selected, "terminal")} />
@@ -1340,7 +1332,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
                 root.status === "encerrada" ? (
                   <p className="p-5 text-muted-foreground">A orquestradora foi encerrada.</p>
                 ) : root.mode === "chat" ? (
-                  <ChatView key={`chat-${root.id}`} cfg={cfg} session={root} onRotacionou={(id) => void reload().then(() => setSelectedId(id))} fila={filaDoChat} credencial={{ itens: queue.fila.pendentes.filter((i) => ehCredencial(i) && i.session_id === root.id), onDecidido: queue.decidido }} handleRef={termRef} onAbrirFila={() => setView("fila")} onAbrirTerminal={() => escolherAba("terminal")} esforcos={{ lista: esforcos.lista, onAtualizado: esforcos.atualizado, onReload: () => void esforcos.reload() }} />
+                  <ChatView key={`chat-${root.id}`} cfg={cfg} session={root} onRotacionou={(id) => void reload().then(() => setSelectedId(id))} fila={filaDoChat} credencial={{ itens: queue.fila.pendentes.filter((i) => ehCredencial(i) && i.session_id === root.id), onDecidido: queue.decidido }} handleRef={termRef} onAbrirTerminal={() => escolherAba("terminal")} esforcos={{ lista: esforcos.lista, onAtualizado: esforcos.atualizado, onReload: () => void esforcos.reload() }} />
                 ) : (
                   <TerminalView key={root.id} handleRef={termRef} cfg={cfg} sessionId={root.id} focar={focoPedido === root.id} onFoco={aoMudarFoco} onSair={telaInteira ? sairDaTelaInteira : sairDoFoco} />
                 )
@@ -1365,7 +1357,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
         </AreaAnexo>
         {temColunaDireita && <Divisoria lado="dir" rotulo="Largura da coluna Executoras" valor={colunas.atual.dir} {...colunas.limites("dir")} onMudar={(px, p) => colunas.mudar("dir", px, p)} onReset={() => colunas.reset("dir")} />}
         {painelAberto && sessaoDoPainel ? (
-          <div data-testid="coluna-painel" className={cn("flex max-h-[60vh] min-h-0 w-full flex-none flex-col overflow-hidden rounded-[28px] border border-border bg-card md:max-h-none", painelExpandido ? "md:w-[max(var(--col-dir),min(60%,calc(100%_-_var(--col-esq)_-_24px_-_360px)))]" : "md:w-[var(--col-dir,320px)]")}>
+          <div data-testid="coluna-painel" className={cn("flex max-h-[60vh] min-h-0 w-full flex-none flex-col overflow-hidden rounded-[28px] bg-superficie-1 md:max-h-none", painelExpandido ? "md:w-[max(var(--col-dir),min(60%,calc(100%_-_var(--col-esq)_-_24px_-_360px)))]" : "md:w-[var(--col-dir,320px)]")}>
             <PainelArtifact key={sessaoDoPainel} cfg={cfg} sessionId={sessaoDoPainel} />
           </div>
         ) : (
@@ -1403,11 +1395,17 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
           onCopyPasta={() => void copiarPasta(selected)}
           onAbrirPR={() => void abrirPRDaSessao(selected)}
           onAbrirEditor={temEditor ? () => void abrirNoEditor(selected) : undefined}
+          onVerDiff={() => setDiffAberto(true)}
           onMover={() => iniciarMover(selected)}
           onNaoLida={() => marcarComoNaoLida(selected)}
           onFork={(wt) => void forkar(selected, wt)}
+          onNovaComResumo={() => setRenovando({ session_id: selected.id, title: selected.title, area: selected.area, agent: selected.agent, model: selected.model, account: selected.account, summary: null, orchestrator: selected.orchestrator, context_tokens: selected.context_tokens, cost_usd: selected.cost_usd, ended_at: selected.ended_at ?? "" })}
+          onAbrirTerminal={ehChat && selected.status !== "encerrada" ? () => escolherAba("terminal") : undefined}
+          onPedidos={selected.orchestrator ? abrirPedidos : undefined}
         />
       )}
+      {pedidosDono && <PainelPedidos lista={pedidosDono === "carregando" ? null : pedidosDono} onFechar={() => setPedidosDono(null)} />}
+      {diffAberto && selected && <DiffView cfg={cfg} session={selected} onClose={() => setDiffAberto(false)} />}
       {perfilAberto && <PerfilDialog contas={contasPlano.items} onClose={() => setPerfilAberto(false)} />}
       {tour.aberto && view === "sessoes" && !telaInteira && <Tour passos={PASSOS_DESKTOP} onFechar={tour.fechar} />}
       {atalhosAberto && <AtalhosDialog onClose={() => setAtalhosAberto(false)} />}
@@ -1472,6 +1470,7 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
         <NewSessionDialog
           cfg={cfg}
           inicial={novaInicial}
+          sessoes={Object.values(map)}
           onClose={() => setNovaAberta(false)}
           onIrParaContas={() => setView("contas")}
           onAbrirPassos={() => abrirPassos("agente")}
@@ -1484,5 +1483,6 @@ function Shell({ cfg, onReconfigure }: { cfg: DaemonConfig; onReconfigure: (c: D
       )}
       </div>
     </div>
+    </ConexaoContext.Provider>
   );
 }

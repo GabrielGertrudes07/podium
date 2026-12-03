@@ -3,6 +3,7 @@ import type { Account, Session } from "@contrato/types";
 import type { DaemonConfig } from "@/lib/api";
 import { atualizarContas, lerContas } from "@/lib/accountsCache";
 import { ehSessaoDeLogin } from "@/lib/loginConta";
+import { useIntervaloVisivel } from "./useIntervaloVisivel";
 
 interface Opcoes {
   cfg: DaemonConfig;
@@ -25,6 +26,7 @@ export function useLoginConcluido({ cfg, sessoes, encerrar, aoConcluir, interval
   const temLogin = vivas.length > 0;
   const base = useRef(new Map<string, Account["login"]>()); // id da sessão -> login da conta quando a sessão apareceu
   const feitos = useRef(new Set<string>());
+  const tickRef = useRef<() => void>(() => {});
   const atual = useRef({ vivas, encerrar, aoConcluir });
   atual.current = { vivas, encerrar, aoConcluir };
 
@@ -65,10 +67,11 @@ export function useLoginConcluido({ cfg, sessoes, encerrar, aoConcluir, interval
         }
       }
     }
-    const t = setInterval(() => void tick(), intervaloMs);
+    tickRef.current = () => void tick();
     return () => {
       ativo = false;
-      clearInterval(t);
+      tickRef.current = () => {};
     };
-  }, [temLogin, cfg, intervaloMs, fetcher]);
+  }, [temLogin, cfg, fetcher]);
+  useIntervaloVisivel(() => tickRef.current(), intervaloMs, temLogin);
 }

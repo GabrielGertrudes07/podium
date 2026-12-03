@@ -185,3 +185,16 @@ func (m *Manager) RemoveWorktree(ctx context.Context, id string, confirm bool) (
 	}
 	return api.WorktreeRemoved{Removed: !res.Already, Already: res.Already, Path: rec.Path, Branch: rec.Branch, BranchDeleted: res.BranchDeleted}, nil
 }
+
+// DiffGit devolve o diff da pasta da sessão contra a base (plano 146, só leitura). arquivo != "" traz as linhas só desse
+// arquivo (paginação por arquivo no celular). Sem git configurado ou pasta fora de repositório: ErrNoWorktree/ErrNotRepo.
+func (m *Manager) DiffGit(ctx context.Context, id, arquivo string) (api.DiffSessao, error) {
+	x, err := m.st.GetSession(ctx, id)
+	if err != nil {
+		return api.DiffSessao{}, err
+	}
+	if m.opt.Git == nil {
+		return api.DiffSessao{}, ErrNoWorktree
+	}
+	return m.opt.Git.Diff(ctx, x.Folder, arquivo)
+}

@@ -17,7 +17,9 @@ import { Badge, Button } from "./ui";
 import { StatusDot } from "./StatusDot";
 import { useListaAnimada } from "@/hooks/useListaAnimada";
 import { useFlip } from "@/hooks/useFlip";
+import { motivoSemConexao, useConexao } from "@/lib/conexao";
 import { SessionMenu } from "./SessionMenu";
+import { LinhaMemo } from "./LinhaMemo";
 import { TituloEditavel } from "./TituloEditavel";
 
 /** Tooltip do custo (plano 16, item G): a soma vem do daemon; aqui só se separa o que é próprio do que é das executoras. */
@@ -58,6 +60,8 @@ interface Props {
   /** Plano 43: marcar como não lida e o conjunto das paradas ainda não vistas (ponto no cartão). */
   onNaoLida?: (s: Session) => void;
   naoLidas?: ReadonlySet<string>;
+  /** Plano 175: sessões que esperam o dono (ponto discreto no cartão). */
+  esperando?: ReadonlySet<string>;
   /** Plano 41: fork da sessão (mesma pasta ou worktree novo). */
   onFork?: (s: Session, worktree: boolean) => void;
   /** Plano 13: nova sessão em branco na pasta (e com as escolhas) desta. */
@@ -70,11 +74,12 @@ interface Props {
 
 /** Coluna esquerda: sessões raiz por área, com filtro de área e de conta. */
 /** Campo compacto dos filtros: 40 px de altura, sem quebrar linha. */
-const CAMPO = "h-10 truncate rounded-full border border-border bg-muted px-3 text-[12px] font-medium text-foreground";
+const CAMPO = "h-10 truncate rounded-full bg-superficie-2 px-3 text-[13px] font-medium text-foreground";
 
-export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetOrchestrator, onRename, onEnd, onCopyId, onAbrirPR, onAbrirEditor, onMover, onNaoLida, onFork, onNovaNestaPasta, naoLidas, onNova, carregando = false }: Props) {
+export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetOrchestrator, onRename, onEnd, onCopyId, onAbrirPR, onAbrirEditor, onMover, onNaoLida, onFork, onNovaNestaPasta, naoLidas, esperando, onNova, carregando = false }: Props) {
   const perfis = usePerfis();
   const temMenu = !!(onSetOrchestrator || onRename || onEnd || onCopyId || onAbrirPR || onAbrirEditor || onMover || onNaoLida || onFork || onNovaNestaPasta);
+  const conexao = useConexao();
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const editou = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -93,6 +98,7 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
     editou.current = null;
     if (id && document.activeElement === document.body) document.querySelector<HTMLElement>(`button[data-session-id="${id}"]`)?.focus();
   }, [editandoId]);
+  const [filtroAberto, setFiltroAberto] = useState(false);
   const [conta, setConta] = useState<string>(() => lembrado(LS_CONTA, () => true, ""));
   const contas = useMemo(() => accountsInUse(map), [map]);
   // Ordem manual (plano 17): ids salvos só neste cliente; vazia = ordem padrão.
@@ -168,6 +174,9 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
     setArrasto(null);
     setAlvo(null);
   }
+  // Linhas memoizadas (plano 247) chamam sempre a versão mais nova destas funções, não a do render em que nasceram.
+  const acoes = useRef({ onSelect, onFocarTerminal, onRename, soltar, moverTeclado });
+  acoes.current = { onSelect, onFocarTerminal, onRename, soltar, moverTeclado };
 
   useEffect(() => {
     try {
@@ -186,16 +195,28 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
     <aside
       aria-label="Sessões"
       data-tour="lista-sessoes"
-      className="flex max-h-[34vh] w-full flex-none flex-col bg-background md:max-h-none md:w-[var(--col-esq,280px)]"
+      className="flex max-h-[34vh] w-full flex-none flex-col bg-superficie-0 md:max-h-none md:w-[var(--col-esq,320px)]"
     >
-      <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 px-4 pb-1.5 pt-3 text-[14px] font-medium text-muted-foreground">
         <span>Sessões</span>
+        {(contas.length > 0 || conta !== "") && (
+          <button
+            type="button"
+            aria-label="Filtros da lista"
+            aria-expanded={filtroAberto || filtrado}
+            title="Filtrar sessões por conta"
+            onClick={() => setFiltroAberto((v) => !v)}
+            className={cn("ml-auto grid h-7 w-7 place-items-center rounded-full hover:bg-superficie-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", filtrado && "text-foreground")}
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4Z" /></svg>
+          </button>
+        )}
         {ordem.length > 0 && (
           <button
             type="button"
             onClick={restaurar}
             title="Volta os cartões à ordem padrão (mais recente primeiro)"
-            className="rounded-md px-1.5 py-0.5 text-[11px] font-normal normal-case tracking-normal text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            className="rounded-md px-1.5 py-0.5 text-[12px] font-normal text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
           >
             Restaurar ordem
           </button>
@@ -206,19 +227,19 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
       </div>
       {onNova && (
         <div className="mx-3 mb-2 flex-none">
-          <Button variant="primary" data-tour="nova-sessao" onClick={onNova} className="min-h-[44px] w-full">
+          <Button variant="primary" data-tour="nova-sessao" onClick={onNova} disabled={conexao.semConexao} title={motivoSemConexao(conexao)} className="min-h-[44px] w-full">
             Nova sessão
           </Button>
         </div>
       )}
       {/* Filtro de conta numa linha só (~40 px); o texto trunca, nunca quebra. Plano 70: sem filtro por área. */}
       {(contas.length > 0 || conta !== "") && (
-      <div data-testid="filtros" className="mx-3 mb-2 flex h-10 flex-none items-center gap-1.5">
+      <div data-testid="filtros" className={cn("mx-3 mb-2 flex h-10 flex-none items-center gap-1.5", !filtroAberto && !filtrado && "sr-only focus-within:not-sr-only")}>
           <select
             aria-label="Filtrar por conta"
             value={conta}
             onChange={(e) => setConta(e.target.value)}
-            className={cn(CAMPO, "min-w-0 flex-1", conta !== "" && "border-primary bg-primary/15 text-foreground")}
+            className={cn(CAMPO, "min-w-0 flex-1", conta !== "" && "bg-superficie-3 ring-1 ring-ring")}
           >
             <option value="">Todas as contas</option>
             {(conta !== "" && !contas.includes(conta) ? [conta, ...contas] : contas).map((c) => (
@@ -250,7 +271,7 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                 : "Nenhuma sessão aberta."}
             </p>
             {!filtrado && (
-              <p data-testid="lista-vazia-dica" className="mt-1 text-[12px]">
+              <p data-testid="lista-vazia-dica" className="mt-1 text-[13px]">
                 Uma sessão é uma conversa com o agente (Claude ou Codex) numa pasta do seu computador. Use «Nova sessão» para começar.
               </p>
             )}
@@ -265,50 +286,60 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
             <section key={g.area} aria-label={g.label}>
               {g.itens.map(({ item: { s }, estado: anim }) => {
                 const on = s.id === selectedId;
+                const editando = editandoId === s.id;
+                const alvoAqui = arrasto !== null && arrasto.area === g.area && alvo?.id === s.id && arrasto.id !== s.id;
+                // Plano 247: a linha só renderiza de novo quando algo que ela mostra muda; um evento de OUTRA sessão não a toca.
+                const deps = [s, anim, on, editando, alvoAqui, g.area, s.id === primeiroId, !!esperando?.has(s.id), !!naoLidas?.has(s.id), perfis, temMenu, arrasto, menu?.id === s.id, !!onRename, !!onFocarTerminal, !!onSetOrchestrator];
+                return (
+                  <LinhaMemo key={s.id} deps={deps} render={() => {
                 const rodando = filhasRodando(s);
                 const estado = statusExibido(s);
-                const editando = editandoId === s.id;
-                const cartao = "mb-0.5 flex w-full items-start gap-2.5 rounded-2xl px-3 py-2.5 pr-12 text-left transition-[background-color,transform] [transition-duration:var(--dur-media)] ease-[var(--ease-podium)] motion-reduce:transition-none md:pr-10";
+                const cartao = "mb-0.5 flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 pr-12 text-left transition-[background-color,transform] [transition-duration:var(--dur-media)] ease-[var(--ease-podium)] motion-reduce:transition-none md:pr-10";
                 const comSelos = Boolean(s.orchestrator || seloOrquestrando(s) || s.orphan);
                 const custo = custoTotal(s);
                 const valorCusto =
                   custo >= 0.005 ? (
-                    <span data-testid="custo-cartao" aria-label={`Custo: ${formatUsd(custo)}`} className="ml-auto flex-none text-[11px] tabular-nums text-muted-foreground">
+                    <span data-testid="custo-cartao" aria-label={`Custo: ${formatUsd(custo)}`} className="ml-auto flex-none text-[12px] tabular-nums text-muted-foreground">
                       {formatUsd(custo)}
                     </span>
                   ) : null;
+                const detalhe = "mt-0.5 flex min-w-0 items-center gap-x-2 text-[13px] text-muted-foreground";
                 const corpo = (
                   <>
                     <span className="min-w-0 flex-1">
-                      <TituloEditavel
-                        valor={s.title}
-                        editando={editando}
-                        onEditar={() => onRename && setEditandoId(s.id)}
-                        onSalvar={(t) => {
-                          setEditandoId(null);
-                          onRename?.(s, t);
-                        }}
-                        onCancelar={() => setEditandoId(null)}
-                        className="font-medium"
-                      />
-                      {/* Plano 86 (G): modelo · esforço e o estado na MESMA linha ("Opus 5.5 · Médio  ● ativa"); estado longo
-                          ("ativa · 3 rodando") quebra para a linha de baixo inteiro, sem truncar. */}
-                      <span data-testid="linha-modelo-estado" className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted-foreground">
-                        {rotuloModeloEsforco(s) && (
-                          <span data-testid="modelo-cartao" title={`${s.model} · esforço ${s.effort}`} className="min-w-0 break-words">
-                            {rotuloModeloEsforco(s)}
-                          </span>
-                        )}
+                      {/* Plano 172: UMA linha por item (título + ponto de status só quando importa). Plano 262: modelo · esforço, conta e custo (à direita) aparecem em TODAS as
+                          linhas, selecionada ou não; os selos vão numa linha própria. */}
+                      <span className="flex min-w-0 items-center gap-2">
+                        {s.orchestrator && <OrquestradoraIcon decorativo className="h-3.5 w-3.5 flex-none text-muted-foreground" />}
+                        <TituloEditavel
+                          valor={s.title}
+                          editando={editando}
+                          onEditar={() => onRename && setEditandoId(s.id)}
+                          onSalvar={(t) => {
+                            setEditandoId(null);
+                            acoes.current.onRename?.(s, t);
+                          }}
+                          onCancelar={() => setEditandoId(null)}
+                          className="min-w-0 flex-1 truncate text-[15px] font-medium leading-snug"
+                        />
+                        {esperando?.has(s.id) && <span data-testid="ponto-espera" title="Espera você" aria-label="Espera você" className="h-2 w-2 flex-none rounded-full bg-muted-foreground" />}
                         {naoLidas?.has(s.id) && <span data-testid="ponto-nao-lida" title="Não lida" aria-label="Não lida" className="h-2 w-2 flex-none rounded-full bg-primary" />}
                         <StatusDot
                           status={estado}
-                          semCorte
-                          quebra
+                          withText={false}
+                          semPonto={estado === "parada" || estado === "encerrada"}
                           rotulo={rotuloMovendo(s) || (esperandoSegundoPlano(s) ? ROTULO_SEGUNDO_PLANO : estado === "ativa" && rodando > 0 ? `ativa · ${rodando} rodando` : acompanhando(s) > 0 ? rotuloAcompanhando(acompanhando(s)) : undefined)}
                           motivo={estado === "parada" ? motivoParada(s) : undefined}
                           dica={dicaSegundoPlano(s, new Date())}
                         />
-                        {!s.account && <ContaDaSessao account="" testid="conta-cartao" className="flex-none text-[11px]" />}
+                      </span>
+                      <span data-testid="linha-modelo-estado" className={detalhe}>
+                        {rotuloModeloEsforco(s) && (
+                          <span data-testid="modelo-cartao" title={`${s.model} · esforço ${s.effort}`} className="min-w-0 truncate">
+                            {rotuloModeloEsforco(s)}
+                          </span>
+                        )}
+                        {!s.account && <ContaDaSessao account="" testid="conta-cartao" className="flex-none text-[12px]" />}
                         {s.account && (
                           <span data-testid="avatar-cartao" className="inline-flex flex-none" title={perfilDe(perfis, s.account).nome || s.account}>
                             <Avatar perfil={perfilDe(perfis, s.account)} nome={s.account} tamanho={14} />
@@ -316,11 +347,10 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                         )}
                         {!comSelos && valorCusto}
                       </span>
-                      {/* Plano 79 (C): só o essencial no card. Papéis e selos em texto, cada um com a explicação (tooltip e leitor de tela). */}
-                      {(s.orchestrator || seloOrquestrando(s) || s.orphan) && (
-                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {comSelos && (
+                        <span className={cn(detalhe, "gap-1.5")}>
                           {s.orchestrator && (
-                            <Badge data-testid="selo-papel" className="flex-none gap-1 !border-primary/50 !text-primary" title="Esta sessão divide o trabalho e abre outras sessões (as executoras, na coluna da direita).">
+                            <Badge data-testid="selo-papel" className="flex-none gap-1" title="Esta sessão divide o trabalho e abre outras sessões (as executoras, na coluna da direita).">
                               <OrquestradoraIcon decorativo className="h-3 w-3" />
                               Orquestradora
                             </Badge>
@@ -331,7 +361,7 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                             </Badge>
                           )}
                           {s.orphan && (
-                            <Badge data-testid="selo-orfa" className="flex-none !border-wait/50 !text-wait-text" title="Órfã: a orquestradora que abriu esta sessão foi encerrada; ela segue viva e trabalhando.">
+                            <Badge data-testid="selo-orfa" className="flex-none" title="Órfã: a orquestradora que abriu esta sessão foi encerrada; ela segue viva e trabalhando.">
                               Órfã<span className="sr-only">: a orquestradora que a abriu foi encerrada; a sessão segue viva.</span>
                             </Badge>
                           )}
@@ -341,7 +371,6 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                     </span>
                   </>
                 );
-                const alvoAqui = arrasto !== null && arrasto.area === g.area && alvo?.id === s.id && arrasto.id !== s.id;
                 return (
                   <div
                     key={s.id}
@@ -357,7 +386,7 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                       />
                     )}
                     {editando ? (
-                      <div data-session-id={s.id} data-tour={s.id === primeiroId ? "cartao-sessao" : undefined} className={cn(cartao, "bg-muted ring-1 ring-primary/55")}>
+                      <div data-session-id={s.id} data-tour={s.id === primeiroId ? "cartao-sessao" : undefined} className={cn(cartao, "bg-superficie-3 ring-1 ring-ring")}>
                         {corpo}
                       </div>
                     ) : (
@@ -386,16 +415,16 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                       if (!arrasto || arrasto.area !== g.area) return;
                       e.preventDefault();
                       const r = e.currentTarget.getBoundingClientRect();
-                      soltar(arrasto.id, g.area, s.id, e.clientY > r.top + r.height / 2);
+                      acoes.current.soltar(arrasto.id, g.area, s.id, e.clientY > r.top + r.height / 2);
                       fimDoArrasto();
                     }}
                     onDragEnd={fimDoArrasto} // soltar fora ou Esc: termina sem mudar nada
-                    onClick={() => onSelect(s.id)}
+                    onClick={() => acoes.current.onSelect(s.id)}
                     onDoubleClick={(e) => {
                       // Duplo clique abre a sessão em tela inteira; no título ele renomeia (plano 19), então ali não conta.
                       if (!onFocarTerminal || editando || (e.target instanceof Element && e.target.closest("[data-titulo], input"))) return;
-                      onSelect(s.id);
-                      onFocarTerminal(s.id);
+                      acoes.current.onSelect(s.id);
+                      acoes.current.onFocarTerminal?.(s.id);
                     }}
                     onContextMenu={(e) => {
                       if (!temMenu) return;
@@ -412,13 +441,13 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                       }
                       if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                         e.preventDefault();
-                        moverTeclado(s.id, g.area, e.key === "ArrowUp" ? -1 : 1);
+                        acoes.current.moverTeclado(s.id, g.area, e.key === "ArrowUp" ? -1 : 1);
                         return;
                       }
                       if (onFocarTerminal && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
                         e.preventDefault(); // sem isto o Enter dispararia só o clique
-                        onSelect(s.id);
-                        onFocarTerminal(s.id);
+                        acoes.current.onSelect(s.id);
+                        acoes.current.onFocarTerminal?.(s.id);
                         return;
                       }
                       if (!temMenu || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
@@ -430,7 +459,7 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                     className={cn(
                       cartao,
                       "cursor-grab active:cursor-grabbing",
-                      on ? "bg-muted ring-1 ring-primary/55" : "hover:bg-muted/60",
+                      on ? "bg-superficie-3 shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.1)]" : "hover:bg-superficie-3/70",
                       arrasto?.id === s.id && "scale-[1.02] opacity-50",
                     )}
                   >
@@ -459,6 +488,8 @@ export function SessionList({ map, selectedId, onSelect, onFocarTerminal, onSetO
                       </button>
                     )}
                   </div>
+                );
+                  }} />
                 );
               })}
             </section>

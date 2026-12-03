@@ -40,8 +40,12 @@ func firstPrompt(text string) string {
 	return t
 }
 
-func createdData(x store.Session) string {
-	b, _ := json.Marshal(map[string]any{"title": x.Title, "parent_id": x.ParentID, "renewed_from": x.RenewedFrom})
+func createdData(x store.Session, motivoConta string) string {
+	d := map[string]any{"title": x.Title, "parent_id": x.ParentID, "renewed_from": x.RenewedFrom}
+	if motivoConta != "" { // plano 259: filha de orquestradora: qual conta foi escolhida e por quê
+		d["account"], d["account_reason"] = x.Account, motivoConta
+	}
+	b, _ := json.Marshal(d)
 	return string(b)
 }
 
@@ -100,6 +104,26 @@ func (m *Manager) Search(ctx context.Context, q string, limit int) (api.SearchLi
 		x := h.Session
 		out.Items = append(out.Items, api.SearchHit{SessionID: x.ID, Title: x.Title, Status: x.Status, Area: x.Area, Agent: x.Agent,
 			Account: x.Account, Folder: x.Folder, Orchestrator: x.Orchestrator, EndedAt: x.EndedAt, Snippet: h.Snippet})
+	}
+	return out, nil
+}
+
+// SearchConteudo é a busca no texto das conversas (plano 147; dona != "" limita à árvore da orquestradora, plano 160): o que o dono escreveu e a resposta final do agente. q vazio é 400.
+func (m *Manager) SearchConteudo(ctx context.Context, q string, limit int, dona string) (api.SearchList, error) {
+	fts, err := store.FTSQuery(q)
+	if err != nil {
+		return api.SearchList{}, err
+	}
+	hits, err := m.st.SearchConteudo(ctx, fts, limit, dona)
+	if err != nil {
+		return api.SearchList{}, err
+	}
+	out := api.SearchList{Items: make([]api.SearchHit, 0, len(hits))}
+	for _, h := range hits {
+		x := h.Session
+		out.Items = append(out.Items, api.SearchHit{SessionID: x.ID, Title: x.Title, Status: x.Status, Area: x.Area, Agent: x.Agent,
+			Account: x.Account, Folder: x.Folder, Orchestrator: x.Orchestrator, EndedAt: x.EndedAt, Snippet: h.Snippet,
+			Role: h.Role, MsgOrd: h.Ord, MsgID: h.UUID})
 	}
 	return out, nil
 }

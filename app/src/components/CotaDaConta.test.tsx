@@ -19,4 +19,14 @@ describe("CotaDaConta", () => {
     render(<CotaDaConta agora={agora} a={conta({ login: "logged_in", quota_status: "degradada", quota_reason: "login_incomplete" })} />);
     expect(screen.getByText(/login desta conta está incompleto/)).toBeInTheDocument();
   });
+
+  it("plano 287: quem pede login (ação do dono) usa text-err; o motivo de cota usa o token de aviso, não o mesmo", () => {
+    const { unmount } = render(<CotaDaConta agora={agora} a={conta({ login: "logged_in", quota_status: "degradada", quota_reason: "login_incomplete" })} />);
+    expect(screen.getByText(/login desta conta está incompleto/).className).toContain("text-err");
+    unmount();
+    render(<CotaDaConta agora={agora} a={conta({ login: "logged_in", quota_status: "degradada", quota_reason: "renewing_login" })} />);
+    const aviso = screen.getByText(/o Podium está renovando sozinho/);
+    expect(aviso.className).toContain("text-aviso-texto");
+    expect(aviso.className).not.toContain("text-err");
+  });
 });

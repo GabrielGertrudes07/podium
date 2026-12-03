@@ -55,10 +55,10 @@ espera "só leitura: o banco não mudou" '[ "$antes" = "$(cksum < "$db")" ]'
 espera "rodada sem integradora no banco é pulada com aviso, sem erro" 'sem_integ="$("$raiz/scripts/medir-orquestracao.sh" --db "$db" --rodadas 7 2>&1)" && echo "$sem_integ" | grep -q "sem integradora"'
 espera "banco inexistente falha com mensagem" '! "$raiz/scripts/medir-orquestracao.sh" --db "$t/nao-existe.db" 2>&1 | grep -qv "não achei o banco"'
 # Plano 67: lote gravado no COORDENACAO vence a inferência por horário; sem ele, a inferência avisa.
-espera "sem lote gravado: avisa que a janela foi inferida" 'echo "$saida" | grep -q "rodada 1: sem lote gravado"'
+espera "sem lote gravado: avisa que a janela foi inferida" 'grep -q "rodada 1: sem lote gravado" <<<"$saida"'
 printf '2026-01-01 02:00Z | lote | rodada 1 | inicio=2026-01-01T00:00:00Z fim=2026-01-01T01:20:00Z\n' > "$t/COORD.md"
 com_lote="$("$raiz/scripts/medir-orquestracao.sh" --db "$db" --rodadas 1-2 --coordenacao "$t/COORD.md" 2>&1)"
-espera "com lote gravado na rodada 1: sem aviso dela, e a rodada 2 (sem lote) ainda avisa" '! echo "$com_lote" | grep -q "rodada 1: sem lote" && echo "$com_lote" | grep -q "rodada 2: sem lote gravado"'
+espera "com lote gravado na rodada 1: sem aviso dela, e a rodada 2 (sem lote) ainda avisa" '! grep -q "rodada 1: sem lote" <<<"$com_lote" && grep -q "rodada 2: sem lote gravado" <<<"$com_lote"'
 com_json="$("$raiz/scripts/medir-orquestracao.sh" --db "$db" --rodadas 1 --json --coordenacao "$t/COORD.md" 2>/dev/null)"
 espera "o lote gravado define a janela (a mensagem das 01:30 sai da rodada 1)" '! echo "$com_json" | grep -q "\"fora_cache\": 1000"'
 [ "$falhas" -eq 0 ] && echo "medir-orquestracao: tudo certo" || { echo "$falhas falha(s)"; exit 1; }

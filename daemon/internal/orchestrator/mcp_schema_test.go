@@ -46,10 +46,16 @@ func TestToolsListNuncaEmiteRequiredNulo(t *testing.T) {
 
 // Plano 57 (C): nomes e descrições consistentes. A orquestradora (um modelo) escolhe ferramenta e parâmetro só pelo que o
 // tools/list diz; descrição vazia ou nome diferente para a mesma coisa vira chamada errada.
+// propEsquema é uma propriedade do esquema; Items.Type é o tipo dos itens de um array (plano 190: depende_de é lista de inteiros).
+type propEsquema struct {
+	Type, Description string
+	Items             struct{ Type string }
+}
+
 func listaDeFerramentas(t *testing.T, role string) []struct {
 	Name        string
 	Description string
-	Props       map[string]struct{ Type, Description string }
+	Props       map[string]propEsquema
 	Required    []string
 } {
 	t.Helper()
@@ -64,8 +70,8 @@ func listaDeFerramentas(t *testing.T, role string) []struct {
 				Name        string `json:"name"`
 				Description string `json:"description"`
 				InputSchema struct {
-					Properties map[string]struct{ Type, Description string } `json:"properties"`
-					Required   []string                                      `json:"required"`
+					Properties map[string]propEsquema `json:"properties"`
+					Required   []string               `json:"required"`
 				} `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
@@ -76,14 +82,14 @@ func listaDeFerramentas(t *testing.T, role string) []struct {
 	var out []struct {
 		Name        string
 		Description string
-		Props       map[string]struct{ Type, Description string }
+		Props       map[string]propEsquema
 		Required    []string
 	}
 	for _, x := range r.Result.Tools {
 		out = append(out, struct {
 			Name        string
 			Description string
-			Props       map[string]struct{ Type, Description string }
+			Props       map[string]propEsquema
 			Required    []string
 		}{x.Name, x.Description, x.InputSchema.Properties, x.InputSchema.Required})
 	}
@@ -163,6 +169,9 @@ func TestTodoParametroDoEsquemaEAceitoPelaChamada(t *testing.T) {
 				v = true
 			case "array":
 				v = []string{"x"}
+				if def.Items.Type == "integer" {
+					v = []int{1}
+				}
 			case "object":
 				v = map[string]string{"x": "y"}
 			default:

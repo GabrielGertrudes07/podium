@@ -218,6 +218,18 @@ describe("plano 38: PR, editor e conta", () => {
       await waitFor(() => expect(p.abrirNoEditor).toHaveBeenCalledWith(semPR.id, "zed"));
     });
 
+    it("plano 262: o cabeçalho não tem botão 'Abrir no ...' (a ação fica só no menu ⋯)", async () => {
+      const u = userEvent.setup();
+      ponte();
+      daemon();
+      render(<App />);
+      await abrirCartao(u, "Sem PR");
+      expect(within(centro()).queryByTestId("botao-editor")).toBeNull();
+      expect(within(centro()).queryByRole("button", { name: /^Abrir no / })).toBeNull();
+      await u.click(within(centro()).getByRole("button", { name: "Ações de Sem PR" }));
+      expect(screen.getByRole("menuitem", { name: /Abrir no editor/ })).toBeInTheDocument();
+    });
+
     it("pasta inexistente (erro do app) aparece escrito na tela", async () => {
       const u = userEvent.setup();
       ponte({ abrirNoEditor: vi.fn(async () => ({ ok: false as const, erro: "A pasta /tmp/x não existe mais." })) });

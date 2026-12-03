@@ -73,6 +73,7 @@ func (m *Manager) Mover(ctx context.Context, id string, req api.MoveRequest) (ap
 	if to == "" {
 		return api.Session{}, &InvalidError{"account é obrigatória: escolha a conta de destino"}
 	}
+	to = m.resolverConta(to) // plano 258: o nome de exibição ("Conta-A") vale como o id
 	s, err := m.st.GetSession(ctx, id)
 	if err != nil {
 		return api.Session{}, err
@@ -92,7 +93,7 @@ func (m *Manager) Mover(ctx context.Context, id string, req api.MoveRequest) (ap
 	if to == s.Account {
 		return api.Session{}, &InvalidError{"a sessão já está nessa conta: escolha outra"}
 	}
-	if err := m.checkAccount(to, s.Agent); err != nil {
+	if _, err := m.checkAccount(to, s.Agent); err != nil {
 		return api.Session{}, err
 	}
 	switch {

@@ -100,7 +100,7 @@ func TestObservedNaoFechaNemAprovaPedidoDaOrquestradora(t *testing.T) {
 	for _, ev := range []string{"PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "UserPromptSubmit"} {
 		e := newEnv(t, time.Minute)
 		it, _, _ := e.svc.Pedir(context.Background(), e.sid, "posso?")
-		e.svc.Observed(e.sid, ev)
+		e.svc.Observed(e.sid, ev, nil)
 		got, _ := e.svc.Get(context.Background(), it.ID)
 		if got.Status != api.QueuePendente {
 			t.Errorf("%s fechou o pedido: %+v", ev, got)
@@ -110,7 +110,7 @@ func TestObservedNaoFechaNemAprovaPedidoDaOrquestradora(t *testing.T) {
 	e := newEnv(t, time.Minute)
 	ped, _, _ := e.svc.Pedir(context.Background(), e.sid, "posso?")
 	ap, _, _ := e.svc.Enqueue(context.Background(), e.sid, req("touch a"))
-	e.svc.Observed(e.sid, "PostToolUse")
+	e.svc.Observed(e.sid, "PostToolUse", payload("Bash", map[string]any{"command": "touch a"}))
 	if g, _ := e.svc.Get(context.Background(), ap.ID); g.Status != api.QueueAprovado || g.Reason != MotivoTerminal {
 		t.Errorf("aprovação de ferramenta = %+v", g)
 	}

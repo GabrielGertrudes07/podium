@@ -15,7 +15,7 @@ export function FaixaVersaoNova({ construcao, className = "mx-4 mt-3" }: { const
     void recarregarCliente();
   };
   return (
-    <div role="status" data-testid="faixa-versao-nova" className={`${className} flex flex-wrap items-center gap-2 rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text`}>
+    <div role="status" data-testid="faixa-versao-nova" className={`${className} flex flex-wrap items-center gap-2 rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto`}>
       <span className="min-w-0 flex-1">
         {confirmando
           ? "Há texto no compositor. Ele fica salvo e volta depois de atualizar. Atualizar agora?"

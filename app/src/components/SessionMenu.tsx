@@ -24,6 +24,8 @@ interface Props {
   /** Plano 38: abrir o PR no navegador (só aparece com PR), abrir a pasta no editor (só no app) e mover de conta. */
   onAbrirPR?: () => void;
   onAbrirEditor?: () => void;
+  /** Plano 269: abrir o diff da sessão (saiu da faixa de git). */
+  onVerDiff?: () => void;
   onMover?: () => void;
   /** Plano 43: marcar como não lida (só sessão parada). */
   onNaoLida?: () => void;
@@ -31,11 +33,17 @@ interface Props {
   onFork?: (worktree: boolean) => void;
   /** Plano 13: nova sessão em branco na mesma pasta, com as mesmas escolhas desta. */
   onNovaNestaPasta?: () => void;
+  /** Plano 281: abre o Renovar (nova sessão com resumo); saiu do aviso de cache frio. */
+  onNovaComResumo?: () => void;
+  /** Plano 268: terminal da sessão de chat (a aba Terminal saiu do cabeçalho). */
+  onAbrirTerminal?: () => void;
+  /** Plano 268: "Meus pedidos" (o chip do cabeçalho saiu); só na orquestradora. */
+  onPedidos?: () => void;
   onClose: () => void;
 }
 
 /** Menu de ações de uma sessão (botão ⋯, botão direito, tecla de menu ou Shift+F10). Só mostra o que o pai sabe fazer. */
-export function SessionMenu({ session, x, y, onChoose, executorasVivas = 0, onRename, onEnd, onResume, onCopyId, onCopyPasta, onAbrirPR, onAbrirEditor, onMover, onNaoLida, onFork, onNovaNestaPasta, onClose }: Props) {
+export function SessionMenu({ session, x, y, onChoose, executorasVivas = 0, onRename, onEnd, onResume, onCopyId, onCopyPasta, onAbrirPR, onAbrirEditor, onVerDiff, onMover, onNaoLida, onFork, onNovaNestaPasta, onNovaComResumo, onAbrirTerminal, onPedidos, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const { saindo, fechar: sair } = useSaida(onClose); // dispensa (Esc, Tab, clique fora) sai animada; escolher um item fecha direto
   const encerrada = session.status === "encerrada";
@@ -85,8 +93,12 @@ export function SessionMenu({ session, x, y, onChoose, executorasVivas = 0, onRe
     itens.push({ chave: "fork-worktree", grupo: 1, icone: "worktree", rotulo: "Fork em worktree", atalho: "⇧F", acao: rodar(() => onFork(true)) });
   }
   if (onNovaNestaPasta && session.folder) itens.push({ chave: "nova-pasta", grupo: 1, icone: "nova", rotulo: "Nova sessão nesta pasta", acao: rodar(onNovaNestaPasta) });
+  if (onNovaComResumo && !encerrada) itens.push({ chave: "nova-resumo", grupo: 1, icone: "nova", rotulo: "Nova sessão com resumo", acao: rodar(onNovaComResumo) });
   if (onNaoLida && session.status === "parada" && session.stopped_reason !== "background") itens.push({ chave: "nao-lida", grupo: 1, icone: "naoLida", rotulo: "Marcar como não lida", atalho: "M", acao: rodar(onNaoLida) });
+  if (onAbrirTerminal) itens.push({ chave: "terminal", grupo: 2, icone: "editor", rotulo: "Abrir terminal", acao: rodar(onAbrirTerminal) });
+  if (onPedidos) itens.push({ chave: "pedidos", grupo: 2, icone: "editor", rotulo: "Meus pedidos", acao: rodar(onPedidos) });
   if (onAbrirPR && session.git?.pr) itens.push({ chave: "pr", grupo: 2, icone: "pr", rotulo: `Abrir PR #${session.git.pr.number}`, atalho: "P", acao: rodar(onAbrirPR) });
+  if (onVerDiff && !encerrada && session.folder) itens.push({ chave: "diff", grupo: 2, icone: "editor", rotulo: "Ver diff", acao: rodar(onVerDiff) });
   if (onAbrirEditor) itens.push({ chave: "editor", grupo: 2, icone: "editor", rotulo: "Abrir no editor", atalho: "E", acao: rodar(onAbrirEditor) });
   if (onMover) itens.push({ chave: "mover", grupo: 2, icone: "conta", rotulo: "Mover para outra conta…", atalho: "@", acao: rodar(onMover) });
   if (onCopyId) itens.push({ chave: "id", grupo: 3, icone: "copiar", rotulo: "Copiar id", acao: rodar(onCopyId) });
@@ -118,8 +130,8 @@ export function SessionMenu({ session, x, y, onChoose, executorasVivas = 0, onRe
       ref={menu}
       role="menu"
       aria-label={`Ações de ${tituloOuPadrao(session.title)}`}
-      style={{ left: Math.max(8, Math.min(x, window.innerWidth - LARGURA - 16)), top: Math.max(8, Math.min(y, window.innerHeight - altura - 16)) }}
-      className={cn("fixed z-50 w-[240px] rounded-xl border border-border bg-card p-1 text-[13px] shadow-lg", saindo ? "anim-pop-sai" : "anim-pop")}
+      style={{ left: Math.max(8, Math.min(x, window.innerWidth - LARGURA - 16)), top: Math.max(8, Math.min(y, window.innerHeight - altura - 16)), maxHeight: window.innerHeight - 16 }}
+      className={cn("fixed z-50 w-[240px] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border bg-card p-1 text-[13px] shadow-lg", saindo ? "anim-pop-sai" : "anim-pop")}
       onKeyDown={andar}
     >
       {itens.map((it, i) => (

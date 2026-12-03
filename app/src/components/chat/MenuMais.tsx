@@ -1,9 +1,11 @@
 // Plano 26: conteúdo do menu "+" do compositor, no estilo do app Claude. Upload (⌘U), Skills › e Conectores ›.
-// Desktop: o submenu abre ao lado do item (clique, hover ou →). Celular: a folha troca de tela, com "Voltar" (alvos de 44 px).
+// Desktop: o submenu abre ao lado do item (clique, hover ou →), do lado que couber na janela; sem espaço (plano 274) ele empilha como no celular. Celular: a folha troca de tela, com "Voltar" (alvos de 44 px).
 // Teclado: ↑/↓ andam pelos itens, Enter/Espaço ativam, → abre o submenu, ← e Esc voltam. Esc fecha o menu só depois de fechar o submenu.
-import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 import type { AutenticarConectorResponse, ConectorSessao, LigarConectorResponse, SkillItem } from "@contrato/types";
 import { cn } from "@/lib/cn";
+import { useLadoSubmenu } from "@/hooks/useFlutuante";
+import { alturaDoSubmenu, areaVisivel, type LadoSubmenu } from "@/lib/flutuante";
 import { conectoresComProblema } from "@/lib/chat/menuMais";
 import { IconeCadeado } from "./IconesMenu";
 import { ConectorIcone } from "@/components/ConectorIcone";
@@ -74,7 +76,12 @@ const Alerta = ({ className = "h-4 w-4" }: { className?: string }) => (
   </Icone>
 );
 
-const LINHA = "flex w-full items-center gap-2.5 rounded-[14px] px-3 text-left text-[13.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] md:min-h-[36px]";
+const LINHA = "flex w-full items-center gap-2.5 rounded-[14px] px-3 text-left text-[13.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px] md:min-h-[40px]";
+
+/** Coluna fixa do ícone: todos os itens alinham o rótulo no mesmo recuo, com ícone de 18 px. */
+const Coluna = ({ children }: { children: ReactNode }) => (
+  <span className="flex h-5 w-5 flex-none items-center justify-center [&>svg]:h-[18px] [&>svg]:w-[18px]">{children}</span>
+);
 
 /** Todos os itens focáveis da lista (data-nav) em volta do elemento atual. */
 function itensDaLista(el: Element | null): HTMLElement[] {
@@ -162,6 +169,8 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
     }
   };
 
+  const lado = useLadoSubmenu(!celular && sub !== null, raiz, LARGURA_SUBMENU, "direita");
+  const empilhado = celular || lado === "empilhado";
   const problemas = conectores.estado === "ok" ? conectoresComProblema(conectores.itens) : 0;
 
   const abrirSub = (qual: Sub, hover = false) => {
@@ -189,7 +198,7 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
       onMouseEnter={() => abrirSub(qual, true)}
       className={cn(LINHA, sub === qual && "bg-muted")}
     >
-      {icone}
+      <Coluna>{icone}</Coluna>
       <span className="min-w-0 flex-1">{rotulo}</span>
       {extra}
       <Seta />
@@ -197,7 +206,7 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
   );
 
   // Celular: o submenu ocupa a folha toda, com "Voltar".
-  if (celular && sub) {
+  if (empilhado && sub) {
     return (
       <div ref={raiz} data-testid="menu-anexo" onKeyDown={aoTeclar}>
         <button type="button" data-testid="menu-voltar" onClick={() => void fecharSub()} className={cn(LINHA, "mb-1 font-medium")} aria-label="Voltar ao menu">
@@ -219,14 +228,20 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
     <div ref={raiz} data-testid="menu-anexo" role="menu" aria-label="Anexar e ferramentas" onKeyDown={aoTeclar}>
       <div data-lista>
         <button type="button" role="menuitem" data-nav data-testid="menu-upload" onClick={onUpload} onMouseEnter={() => setSub(null)} className={LINHA}>
-          <IconeClipe />
-          <span className="min-w-0 flex-1">Fazer upload ou adicionar arquivo…</span>
+          <Coluna><IconeClipe /></Coluna>
+          <span className="min-w-0 flex-1 py-1.5">
+            <span className="block">Fazer upload ou adicionar arquivo…</span>
+            <span className="block text-[11.5px] leading-snug text-muted-foreground">Arraste para cá ou cole com ⌘V. Até 20 MB por arquivo.</span>
+          </span>
           {!celular && <kbd className="flex-none font-sans text-[12px] text-muted-foreground">⌘U</kbd>}
         </button>
         {onCredencial && (
-          <button type="button" role="menuitem" data-nav data-testid="menu-credencial" onClick={onCredencial} onMouseEnter={() => setSub(null)} title="Senha ou chave vão direto para ~/.config/credenciais, sem passar pelo chat" className={LINHA}>
-            <IconeCadeado />
-            <span className="min-w-0 flex-1">Mandar credencial…</span>
+          <button type="button" role="menuitem" data-nav data-testid="menu-credencial" onClick={onCredencial} onMouseEnter={() => setSub(null)} className={LINHA}>
+            <Coluna><IconeCadeado /></Coluna>
+            <span className="min-w-0 flex-1 py-1.5">
+              <span className="block">Mandar credencial…</span>
+              <span className="block text-[11.5px] leading-snug text-muted-foreground">Senha ou chave vão direto para ~/.config/credenciais, sem passar pelo chat</span>
+            </span>
           </button>
         )}
         {dados && (
@@ -234,8 +249,8 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
             <div role="separator" className="my-1 h-px bg-border" />
             <div className="relative">
               {itemPai("skills", <IconeSkill />, "Skills")}
-              {!celular && sub === "skills" && (
-                <Flutuante>
+              {!empilhado && sub === "skills" && (
+                <Flutuante lado={lado}>
                   <PainelSkills carga={skills} celular={false} onEscolher={onSkill} onTentar={buscarSkills} />
                 </Flutuante>
               )}
@@ -246,14 +261,14 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
                 <IconeConector />,
                 "Conectores",
                 problemas > 0 && (
-                  <span data-testid="conectores-problema" aria-label={`${problemas} ${problemas === 1 ? "conector com problema" : "conectores com problema"}`} className="inline-flex flex-none items-center gap-1 text-[12px] font-medium text-wait-text">
+                  <span data-testid="conectores-problema" aria-label={`${problemas} ${problemas === 1 ? "conector com problema" : "conectores com problema"}`} className="inline-flex flex-none items-center gap-1 text-[12px] font-medium text-aviso-texto">
                     <Alerta className="h-3.5 w-3.5" />
                     {problemas}
                   </span>
                 ),
               )}
-              {!celular && sub === "conectores" && (
-                <Flutuante>
+              {!empilhado && sub === "conectores" && (
+                <Flutuante lado={lado}>
                   <PainelConectores carga={conectores} setCarga={setConectores} celular={false} rodando={rodando} dados={dados} onTentar={() => buscarConectores()} onRecarregar={() => buscarConectores(true)} />
                 </Flutuante>
               )}
@@ -261,15 +276,22 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
           </>
         )}
       </div>
-      <p className="px-3 pb-1 pt-1.5 text-[11.5px] text-muted-foreground">Arraste para cá ou cole com ⌘V. Até 20 MB por arquivo.</p>
     </div>
   );
 }
 
-/** Submenu ao lado do item pai (desktop). */
-function Flutuante({ children }: { children: ReactNode }) {
+const LARGURA_SUBMENU = 300;
+
+/** Submenu ao lado do item pai (desktop), do lado que couber e com altura que não passa do topo da janela. */
+function Flutuante({ children, lado }: { children: ReactNode; lado: LadoSubmenu }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [altura, setAltura] = useState(360);
+  useLayoutEffect(() => {
+    const base = el.current?.parentElement?.getBoundingClientRect().bottom;
+    if (el.current && base !== undefined && base > 0) setAltura(alturaDoSubmenu(base, 360, areaVisivel(el.current).top));
+  }, []);
   return (
-    <div data-sub role="menu" className="absolute bottom-0 left-full z-10 ml-1.5 max-h-[360px] w-[300px] overflow-y-auto rounded-[18px] border border-border bg-popover p-1.5 shadow-lg">
+    <div ref={el} data-sub role="menu" style={{ maxHeight: altura }} className={cn("absolute bottom-0 z-10 w-[300px] overflow-y-auto rounded-[18px] border border-border bg-popover p-1.5 shadow-lg", lado === "esquerda" ? "right-full mr-1.5" : "left-full ml-1.5")}>
       {children}
     </div>
   );
@@ -397,7 +419,7 @@ function PainelConectores({
             <div className="flex min-h-[36px] items-center gap-2.5 md:min-h-[32px]">
               <ConectorIcone id={c.id} nome={c.nome} carregar={dados.carregarIcone} />
               <span className="min-w-0 flex-1 truncate text-[13.5px]">{c.nome}</span>
-              {problema && <span className="flex-none text-wait-text" title={c.aviso}><Alerta /><span className="sr-only">{semLogin ? "Precisa entrar" : "Com problema"}</span></span>}
+              {problema && <span className="flex-none text-aviso-texto" title={c.aviso}><Alerta /><span className="sr-only">{semLogin ? "Precisa entrar" : "Com problema"}</span></span>}
               <button
                 type="button"
                 role="switch"
@@ -413,7 +435,7 @@ function PainelConectores({
                 </span>
               </button>
             </div>
-            {problema && c.aviso && <p className="pb-1 pl-[34px] text-[12px] text-wait-text">{c.aviso}</p>}
+            {problema && c.aviso && <p className="pb-1 pl-[34px] text-[12px] text-aviso-texto">{c.aviso}</p>}
             {semLogin && !login && (
               <div className="pb-1 pl-[34px]">
                 <button type="button" data-nav onClick={() => void entrar(c)} className="min-h-[44px] rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">

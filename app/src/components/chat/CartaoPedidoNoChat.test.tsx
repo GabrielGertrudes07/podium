@@ -82,12 +82,13 @@ describe("cartão genérico de pedido no chat (plano 41)", () => {
     await waitFor(() => expect(screen.getAllByTestId("ask-erro")).toHaveLength(1));
   });
 
-  it("risco alto não aprova pelo chat: manda para a Fila (2ª confirmação)", async () => {
-    const abrir = vi.fn();
-    render(<CartaoPedidoGenerico item={item({ kind: "pedido_orquestradora", risk: "alto" })} ocupado={false} onDecidir={vi.fn()} onAbrirFila={abrir} />);
-    expect(screen.queryByRole("button", { name: "Aprovar" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Decidir na Fila" }));
-    expect(abrir).toHaveBeenCalledTimes(1);
+  it("risco alto: o 1º clique só arma, o 2º confirma (2ª confirmação no próprio chat, sem Fila)", async () => {
+    const decidir = vi.fn();
+    render(<CartaoPedidoGenerico item={item({ kind: "pedido_orquestradora", risk: "alto" })} ocupado={false} onDecidir={decidir} />);
+    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
+    expect(decidir).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Entendo o risco alto: confirmar" }));
+    expect(decidir).toHaveBeenCalledWith("aprovar");
   });
 
   it("o texto do agente é texto puro", () => {

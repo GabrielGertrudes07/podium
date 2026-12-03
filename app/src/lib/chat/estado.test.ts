@@ -85,7 +85,15 @@ describe("estado do chat", () => {
     const blocos = agrupar(e.entradas);
     expect(blocos).toHaveLength(1);
     const itens = (blocos[0] as Extract<(typeof blocos)[number], { tipo: "ferramentas" }>).itens;
-    expect(itens.map((i) => (i.tipo === "leu" ? `leu${i.ferramentas.length}` : i.name))).toEqual(["leu3", "Edit", "leu1"]);
+    expect(itens.map((i) => (i.tipo === "leu" ? `leu${i.ferramentas.length}` : i.tipo === "escreveu" ? `escreveu${i.ferramentas.length}` : i.name))).toEqual(["leu3", "Edit", "leu1"]);
+  });
+
+  it("plano 171: 2 ou mais escritas seguidas viram um grupo 'escreveu'; uma só continua linha própria", () => {
+    reinicia();
+    const t = (id: string, name: string) => ev({ kind: "tool", tool: { id, name, input: { file_path: `/${id}` }, status: "ok" } });
+    const e = aplicarVarios(ESTADO_VAZIO, [t("1", "Write"), t("2", "Edit"), t("3", "Edit"), t("4", "Bash"), t("5", "Edit")]);
+    const itens = (agrupar(e.entradas)[0] as Extract<ReturnType<typeof agrupar>[number], { tipo: "ferramentas" }>).itens;
+    expect(itens.map((i) => (i.tipo === "escreveu" ? `escreveu${i.ferramentas.length}` : i.tipo === "leu" ? "leu" : i.name))).toEqual(["escreveu3", "Bash", "Edit"]);
   });
 
   it("mensagem do dono com imagem vira entrada de usuário com a imagem", () => {
@@ -131,5 +139,18 @@ describe("ferramentasCorrigidas (plano 88 J)", () => {
     expect([...ferramentasCorrigidas(e2.entradas)]).toEqual(["b"]); // "a" não foi corrigido por "b" (também falhou)
     const e3 = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "turn_start" }), tool("a", "error")]);
     expect(ferramentasCorrigidas(e3.entradas).size).toBe(0);
+  });
+});
+
+// Plano 167 — Defeito: a fila entregue virava UMA bolha. O daemon agora grava um evento por mensagem; aqui cada um é uma entrada
+// própria, na ordem, tanto ao vivo quanto ao recarregar o histórico (o mesmo reducer).
+describe("fila entregue (plano 167)", () => {
+  it("3 mensagens entregues = 3 bolhas de usuário separadas, também ao reaplicar o histórico", async () => {
+    const { aplicarVarios, ESTADO_VAZIO } = await import("./estado");
+    const evs = ["a", "b", "c"].map((t, i) => ({ seq: i + 1, ts: "2026-12-02T10:00:00Z", turn: 2, kind: "message", role: "user", blocks: [{ type: "text", text: t }] }));
+    const mostrar = (st: ReturnType<typeof aplicarVarios>) => st.entradas.filter((e) => e.tipo === "usuario").map((e) => (e as { texto: string }).texto);
+    expect(mostrar(aplicarVarios(ESTADO_VAZIO, evs as never))).toEqual(["a", "b", "c"]);
+    const recarregado = aplicarVarios(aplicarVarios(ESTADO_VAZIO, [] as never), evs as never);
+    expect(mostrar(recarregado)).toEqual(["a", "b", "c"]);
   });
 });

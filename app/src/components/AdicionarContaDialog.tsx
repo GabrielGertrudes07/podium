@@ -18,7 +18,7 @@ const campo = "h-9 w-full rounded-full border border-border bg-muted px-4 text-f
 const pilula = (on: boolean) =>
   cn(
     "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium",
-    on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:bg-muted",
+    on ? "border-foreground/50 bg-muted text-foreground" : "border-border text-muted-foreground hover:bg-muted",
   );
 
 interface Props {
@@ -125,7 +125,8 @@ export function AdicionarContaDialog({ cfg, contas, onCriada, onCancelar }: Prop
               {disponiveis.map((s) => (
                 <li key={s.path} className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate">
-                    {s.name} <span className="text-[11px] text-muted-foreground">{s.path}</span>
+                    {s.name} <span className="text-[11px] text-muted-foreground">{s.path}</span>{" "}
+                    <span className="text-[11px] text-muted-foreground">· {s.login === "logged_in" ? "logado" : "login não verificado"}</span>
                   </span>
                   <Button variant="outline" onClick={() => usarSugestao(s)}>
                     Usar {s.name}

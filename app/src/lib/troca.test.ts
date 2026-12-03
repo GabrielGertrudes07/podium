@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PodiumEvent, QueueItem } from "@contrato/types";
 import { acompanhando, rotuloAcompanhando, statusExibido } from "./sessions";
-import { destinoDaRotacao, ehTroca, moverRascunho, pedidoDaTroca, registrarContinuacao, tipoDeTroca } from "./troca";
+import { destinoDaRotacao, ehTroca, moverRascunho, pedidoDaTroca, tipoDeTroca } from "./troca";
 import { pedido, sess } from "@/test/fixtures";
 
 const CONTINUAR = 'Mandar "continue" à sessão parada no meio do trabalho: O contexto chegou ao limite e compactar já não adianta; continuar numa sessão nova com este resumo? ESTADO: /p/ESTADO_ATUAL-abcd1234.md';
@@ -39,17 +39,7 @@ describe("destino da rotação (evento session.rotated)", () => {
   });
 });
 
-describe("continuação da sessão (plano 22)", () => {
-  it("o evento registra de onde a nova veio, para qualquer sessão, e repetir o evento não muda o mapa", () => {
-    const m1 = registrarContinuacao({}, rotated("old", "new"));
-    expect(m1).toEqual({ new: { antigaId: "old" } });
-    expect(registrarContinuacao(m1, rotated("old", "new"))).toBe(m1);
-  });
-  it("evento de outro tipo ou sem id não registra", () => {
-    const vazio = {};
-    expect(registrarContinuacao(vazio, rotated("old", ""))).toBe(vazio);
-    expect(registrarContinuacao(vazio, { type: "session.status", at: "x", data: { session_id: "old", status: "parada", previous: "ativa" } } as PodiumEvent)).toBe(vazio);
-  });
+describe("troca de sessão: rascunho (plano 22)", () => {
   it("o texto não enviado da antiga vai para a nova; se a nova já tem texto, ele fica", () => {
     const rasc: Record<string, string> = { old: "rascunho do dono" };
     const ler = (id: string) => rasc[id] ?? "";

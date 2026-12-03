@@ -29,7 +29,7 @@ pi_bundle_id() {
 
 # pi_montar_app RAIZ DESTINO BUNDLE_ID [BACKUP_DIR]
 # Monta o Podium.app a partir de app/node_modules/electron/dist/Electron.app (cópia, executável renomeado, Info.plist próprio
-# sem câmera/Bluetooth e com o microfone só para o ditado, ícone, cliente em Resources/app) e assina ad hoc com identificador estável.
+# sem câmera/Bluetooth, ícone, cliente em Resources/app) e assina ad hoc com identificador estável.
 # Monta numa pasta ao lado e troca por mv: um app aberto continua rodando do inode antigo. Com BACKUP_DIR, o app
 # anterior vai para BACKUP_DIR/Podium-app-anterior (sem a extensão .app, para o Spotlight não listar duplicado).
 pi_montar_app() {
@@ -56,17 +56,14 @@ pi_montar_app() {
   $pb -c "Set :CFBundleVersion $versao" "$plist"
   $pb -c "Set :CFBundleIconFile $nome" "$plist"
   for k in NSCameraUsageDescription NSBluetoothAlwaysUsageDescription \
-           NSBluetoothPeripheralUsageDescription NSAudioCaptureUsageDescription ElectronAsarIntegrity; do
+           NSBluetoothPeripheralUsageDescription NSAudioCaptureUsageDescription NSMicrophoneUsageDescription ElectronAsarIntegrity; do
     $pb -c "Delete :$k" "$plist" 2>/dev/null || true
   done
-  # plano 88 (G): o ditado por voz do compositor grava o microfone. Sem esta chave o macOS nega o microfone em silêncio (nem pergunta).
-  # Só é pedido quando o dono toca no botão do microfone; o app não ouve nada sozinho. Câmera e Bluetooth seguem removidos.
-  $pb -c "Set :NSMicrophoneUsageDescription Podium usa o microfone só quando você toca no botão de ditado, para transformar a sua voz em texto neste Mac." "$plist" 2>/dev/null \
-    || $pb -c "Add :NSMicrophoneUsageDescription string Podium usa o microfone só quando você toca no botão de ditado, para transformar a sua voz em texto neste Mac." "$plist"
   cp "$raiz/app/build/Podium.icns" "$novo/Contents/Resources/$nome.icns"
   local res="$novo/Contents/Resources/app"
   mkdir -p "$res/electron"
   cp "$raiz"/app/electron/*.cjs "$res/electron/"
+  mkdir -p "$res/build" && cp "$raiz"/app/build/trayTemplate*.png "$res/build/" # plano 241: ícone da barra de menus
   rsync -a "$raiz/app/dist/" "$res/dist/"
   printf '{ "name": "podium", "productName": "%s", "version": "%s", "main": "electron/main.cjs" }\n' "$nome" "$versao" > "$res/package.json"
   codesign --force --deep -s - -i "$bundle_id" "$novo" >/dev/null 2>&1 || { rm -rf "$novo"; pi_erro "codesign falhou ao assinar o app."; }

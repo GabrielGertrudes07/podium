@@ -67,7 +67,7 @@ const PASTA_TXT: Record<Account["folder"], string> = {
 /** "Sem login" (nunca logou nessa pasta) é diferente de "sem leitura" (cota sem dado): cada um com o seu texto. */
 function SeloLogin({ login }: { login: Account["login"] }) {
   if (login === "logged_in") return <Badge data-testid="login">Com login</Badge>;
-  if (login === "logged_out") return <Badge data-testid="login" className="border-wait/60 bg-wait/10 text-wait-text">Sem login</Badge>;
+  if (login === "logged_out") return <Badge data-testid="login" className="border-aviso-borda bg-aviso text-aviso-texto">Sem login</Badge>;
   return <Badge data-testid="login" title="Não deu para ler o estado do login (ex.: Keychain bloqueado)">Login não verificado</Badge>;
 }
 
@@ -86,7 +86,7 @@ function Cartao({ a, agora, onLogin, onRenomear, onRemover, onAutomacao }: Carta
   const loginPrincipal = a.login === "logged_out" || !!motivo?.pedeLogin;
   const idVivas = `vivas-${a.id}`;
   return (
-    <li className="flex h-full flex-col gap-3 rounded-2xl border border-border bg-muted/40 p-4" aria-label={`Conta ${a.name}`}>
+    <li className="flex h-full flex-col gap-3 rounded-2xl bg-superficie-2 p-4" aria-label={`Conta ${a.name}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[14px] font-semibold" title={a.name}>
           {a.name}
@@ -103,7 +103,7 @@ function Cartao({ a, agora, onLogin, onRenomear, onRemover, onAutomacao }: Carta
       <Janela rotulo="5 h" w={a.window_5h} semJanela={semJanelaAtiva(a, a.window_5h)} />
       <Janela rotulo="7 d" w={a.window_7d} semJanela={semJanelaAtiva(a, a.window_7d)} />
       {motivo && (
-        <p data-testid="motivo-cota" title={motivo.texto} className={cn("line-clamp-2 text-[11px]", motivo.pedeLogin ? "text-wait-text" : "text-muted-foreground")}>
+        <p data-testid="motivo-cota" title={motivo.texto} className={cn("line-clamp-2 text-[11px]", motivo.pedeLogin ? "text-aviso-texto" : "text-muted-foreground")}>
           {motivo.texto}
         </p>
       )}
@@ -131,13 +131,13 @@ function Cartao({ a, agora, onLogin, onRenomear, onRemover, onAutomacao }: Carta
           </div>
         </dl>
       </details>
-      <div className="mt-auto flex items-center justify-between gap-1.5 border-t border-border/60 pt-3">
+      <div className="mt-auto flex items-center justify-between gap-1.5 pt-3">
         <div className="flex items-center gap-1.5">
-          <Button variant={loginPrincipal ? "primary" : "outline"} onClick={() => onLogin(a)} className="min-h-[32px] max-sm:min-h-[44px]">
+          <Button variant={loginPrincipal ? "primary" : "ghost"} onClick={() => onLogin(a)} className="min-h-[32px] max-sm:min-h-[44px]">
             {/* Já logada e sem pedido de login: "Entrar de novo". Quando o aviso da cota manda usar «Fazer login», o botão tem o mesmo nome. */}
             {a.login === "logged_in" && !loginPrincipal ? "Entrar de novo" : "Fazer login"}
           </Button>
-          <Button onClick={() => onRenomear(a)} className="min-h-[32px] max-sm:min-h-[44px]">
+          <Button variant="ghost" onClick={() => onRenomear(a)} className="min-h-[32px] max-sm:min-h-[44px]">
             Renomear
           </Button>
         </div>
@@ -170,13 +170,17 @@ type Aberto =
 
 interface Props {
   cfg: DaemonConfig;
+  /** Plano 240: chamada na hora em que o cadastro muda (adicionar, login, renomear), para quem mostra o diagnóstico recarregar. */
+  aoMudar?: () => void;
+  /** Contas lidas, a cada leitura (o checklist de Primeiros passos usa para saber se há conta Codex). */
+  aoCarregar?: (contas: Account[]) => void;
 }
 
 /**
  * Aba "Contas" (plano 53): cadastro (adicionar, renomear, remover) e uso de cada conta nas janelas de 5 h e 7 d. As mudanças valem
  * na hora, sem reiniciar o daemon: o cache de contas é renovado e o "Nova sessão" já enxerga a lista nova.
  */
-export function ContasView({ cfg }: Props) {
+export function ContasView({ cfg, aoMudar, aoCarregar }: Props) {
   const { items, state, message, reload } = useAccounts(cfg, true);
   const [modal, setModal] = useState<Aberto>(null);
   const [aviso, setAviso] = useState("");
@@ -191,10 +195,15 @@ export function ContasView({ cfg }: Props) {
     return () => clearInterval(t);
   }, [reload, renovando]);
 
+  useEffect(() => {
+    if (state === "ok") aoCarregar?.(items);
+  }, [items, state, aoCarregar]);
+
   function fechar(mensagem: string) {
     setModal(null);
     setAviso(mensagem);
     reload();
+    aoMudar?.();
   }
 
   const corpo =
@@ -208,7 +217,7 @@ export function ContasView({ cfg }: Props) {
     ) : state === "carregando" ? (
       <Carregando ativo rotulo="Carregando contas…" className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="rounded-2xl border border-border bg-card p-4">
+          <div key={i} className="rounded-2xl bg-superficie-2 p-4">
             <Skeleton className="h-4 w-1/2" />
             <Skeleton className="mt-3 h-3 w-full" />
             <Skeleton className="mt-2 h-3 w-full" />
@@ -273,7 +282,7 @@ export function ContasView({ cfg }: Props) {
         )}
       </div>
       {aviso && (
-        <p role="status" className="mb-3 rounded-2xl border border-border bg-muted/40 px-3 py-2">
+        <p role="status" className="mb-3 rounded-2xl bg-superficie-2 px-3 py-2">
           {aviso}
         </p>
       )}
@@ -294,6 +303,7 @@ export function ContasView({ cfg }: Props) {
         <LoginContaDialog cfg={cfg} conta={modal.conta} onConcluido={(a) => fechar(`Login de ${a.name} feito.`)} onFechar={() => {
           setModal(null);
           reload();
+          aoMudar?.();
         }} />
       )}
       {modal?.tipo === "renomear" && (

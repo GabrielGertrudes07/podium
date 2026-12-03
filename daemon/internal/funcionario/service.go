@@ -32,7 +32,7 @@ func (e *InvalidError) Error() string { return e.Msg }
 type SobreposicaoError struct{ Desde, ExecucaoID string }
 
 func (e *SobreposicaoError) Error() string {
-	return "o funcionário já está rodando desde " + e.Desde
+	return "o agente já está rodando desde " + e.Desde
 }
 
 // Tipos, estados e gatilhos (os mesmos CHECKs da migration 4800).
@@ -87,6 +87,7 @@ type Funcionario struct {
 	TetoExecucaoUSD, TetoDiaUSD, TetoMesUSD                                         float64
 	Aviso                                                                           string
 	ConversaInatividadeS                                                            int
+	Avatar, Cor                                                                     string
 	Estado, MotivoPausa                                                             string
 	Versao, FalhasSeguidas                                                          int
 	ProximaExecucao, CriadoEm, AtualizadoEm                                         string
@@ -122,6 +123,7 @@ type Novo struct {
 	TetoExecucaoUSD, TetoDiaUSD, TetoMesUSD                                     float64
 	PerfilLeitura                                                               string   // leitor: "web" ou "local" (plano 72)
 	PastasLeitura                                                               []string // leitor local: pastas que ele pode ler
+	Avatar, Cor                                                                 string   // plano 131: identidade visual, vazio = padrão do app
 }
 
 // Edicao altera só os campos informados (ponteiro nil = não mexe). O tipo não muda. Cada edição soma 1 à versão e vale a partir da
@@ -133,12 +135,14 @@ type Edicao struct {
 	TetoExecucaoUSD, TetoDiaUSD, TetoMesUSD                               *float64
 	PerfilLeitura                                                         *string
 	PastasLeitura                                                         *[]string
+	Avatar, Cor                                                           *string
 }
 
 // Aviso é o que o Service pede a Options.Avisar (a entrega push é do plano 66).
 type Aviso struct {
 	FuncionarioID, Nome, ExecucaoID string
-	Tipo                            string // entregue, sem_novidade, alerta, falhou, nao_rodou, pausado
+	AprovacaoID                     string // plano 142: só no tipo aprovar; a chave do push é o id do pedido
+	Tipo                            string // entregue, sem_novidade, alerta, falhou, nao_rodou, pausado, aprovar
 	Texto                           string
 }
 
@@ -168,6 +172,8 @@ type Options struct {
 	// ClaudeBin resolve o binário do claude do analista (nil = "claude" no PATH). EnvConta dá o ambiente da conta (CLAUDE_CONFIG_DIR); nil = ambiente mínimo.
 	ClaudeBin func() (string, error)
 	EnvConta  func(conta string) []string
+	// AprovacaoTTL é o prazo de um pedido de aprovação (plano 142); 0 = PrazoAprovacao (24 h).
+	AprovacaoTTL time.Duration
 	// Graca é o tempo entre SIGTERM e SIGKILL no prazo estourado (padrão 10 s).
 	Graca time.Duration
 	// Sessoes cria e encerra as sessões de conversa (plano 69). Nil: a conversa devolve ErrIndisponivel.
@@ -186,6 +192,7 @@ type Service struct {
 	mConversa sync.Mutex // AbrirConversa: dois cliques seguidos não criam duas sessões
 	conversas conversasEstado
 
+	aprovMu   sync.Mutex // Decidir: uma decisão por vez (plano 142)
 	reservaMu sync.Mutex // serializa "conferir saldo + reservar teto" das execuções de analista (plano 70b)
 	mu        sync.Mutex
 	base      context.Context // contexto das execuções (o de Run; cancelar mata os scripts vivos)
@@ -254,7 +261,7 @@ func (s *Service) Aguardar() { s.wg.Wait() }
 
 const colsFunc = `id, nome, papel, instrucoes, tipo, comando_coleta, modelo, esforco, conta, pasta, COALESCE(perfil_leitura,''), pastas_leitura,
  COALESCE(agenda_cron,''), fuso, politica_perdida, janela_recuperacao_s, prazo_s, teto_execucao_usd, teto_dia_usd, teto_mes_usd, aviso,
- conversa_inatividade_s, estado, motivo_pausa, versao, falhas_seguidas, COALESCE(proxima_execucao,''), criado_em, atualizado_em`
+ conversa_inatividade_s, avatar, cor, estado, motivo_pausa, versao, falhas_seguidas, COALESCE(proxima_execucao,''), criado_em, atualizado_em`
 
 type scanner interface{ Scan(...any) error }
 
@@ -263,7 +270,7 @@ func scanFunc(r scanner) (Funcionario, error) {
 	var pastas string
 	err := r.Scan(&f.ID, &f.Nome, &f.Papel, &f.Instrucoes, &f.Tipo, &f.ComandoColeta, &f.Modelo, &f.Esforco, &f.Conta, &f.Pasta, &f.PerfilLeitura, &pastas,
 		&f.AgendaCron, &f.Fuso, &f.PoliticaPerdida, &f.JanelaRecuperacaoS, &f.PrazoS, &f.TetoExecucaoUSD, &f.TetoDiaUSD, &f.TetoMesUSD, &f.Aviso,
-		&f.ConversaInatividadeS, &f.Estado, &f.MotivoPausa, &f.Versao, &f.FalhasSeguidas, &f.ProximaExecucao, &f.CriadoEm, &f.AtualizadoEm)
+		&f.ConversaInatividadeS, &f.Avatar, &f.Cor, &f.Estado, &f.MotivoPausa, &f.Versao, &f.FalhasSeguidas, &f.ProximaExecucao, &f.CriadoEm, &f.AtualizadoEm)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNaoEncontrado
 	}
@@ -313,7 +320,7 @@ func (s *Service) validarCampos(n *Novo) error {
 			return inv("o tipo %s precisa do comando de coleta", n.Tipo)
 		}
 		if !strings.HasPrefix(n.Pasta, "/") {
-			return inv("a pasta do funcionário precisa ser um caminho absoluto")
+			return inv("a pasta do agente precisa ser um caminho absoluto")
 		}
 	}
 	if n.Tipo == TipoLeitor {
@@ -383,13 +390,13 @@ func (s *Service) Criar(ctx context.Context, n Novo) (Funcionario, error) {
 	agora := fmtT(s.agora())
 	id := s.ids.novo(s.agora())
 	_, err := s.o.DB.ExecContext(ctx, `INSERT INTO funcionario(id, nome, papel, instrucoes, tipo, comando_coleta, modelo, esforco, conta, pasta, perfil_leitura, pastas_leitura, agenda_cron, fuso,
-		politica_perdida, janela_recuperacao_s, prazo_s, teto_execucao_usd, teto_dia_usd, teto_mes_usd, aviso, estado, versao, criado_em, atualizado_em)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'rascunho', 1, ?, ?)`,
+		politica_perdida, janela_recuperacao_s, prazo_s, teto_execucao_usd, teto_dia_usd, teto_mes_usd, aviso, avatar, cor, estado, versao, criado_em, atualizado_em)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'rascunho', 1, ?, ?)`,
 		id, n.Nome, n.Papel, n.Instrucoes, n.Tipo, n.ComandoColeta, n.Modelo, n.Esforco, n.Conta, n.Pasta, nulo(n.PerfilLeitura), pastasJSON(n.PastasLeitura), nulo(n.AgendaCron), n.Fuso,
-		n.PoliticaPerdida, n.JanelaRecuperacaoS, n.PrazoS, n.TetoExecucaoUSD, n.TetoDiaUSD, n.TetoMesUSD, n.Aviso, agora, agora)
+		n.PoliticaPerdida, n.JanelaRecuperacaoS, n.PrazoS, n.TetoExecucaoUSD, n.TetoDiaUSD, n.TetoMesUSD, n.Aviso, n.Avatar, n.Cor, agora, agora)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return Funcionario{}, inv("já existe um funcionário com o nome %q", n.Nome)
+			return Funcionario{}, inv("já existe um agente com o nome %q", n.Nome)
 		}
 		return Funcionario{}, err
 	}
@@ -442,17 +449,21 @@ func proxima(f Funcionario, t time.Time) string {
 
 // Editar altera campos (versão +1; vale a partir da próxima execução) e recalcula a próxima execução.
 func (s *Service) Editar(ctx context.Context, id string, e Edicao) (Funcionario, error) {
+	return s.editar(ctx, id, e, OrigemEdicao)
+}
+
+func (s *Service) editar(ctx context.Context, id string, e Edicao, origem string) (Funcionario, error) {
 	f, err := s.Obter(ctx, id)
 	if err != nil {
 		return f, err
 	}
 	if f.Estado == EstadoAposentado {
-		return f, inv("funcionário aposentado não se edita")
+		return f, inv("agente aposentado não se edita")
 	}
 	n := Novo{Nome: f.Nome, Papel: f.Papel, Instrucoes: f.Instrucoes, Tipo: f.Tipo, ComandoColeta: f.ComandoColeta, Modelo: f.Modelo, Esforco: f.Esforco,
 		Conta: f.Conta, Pasta: f.Pasta, AgendaCron: f.AgendaCron, Fuso: f.Fuso, PoliticaPerdida: f.PoliticaPerdida, Aviso: f.Aviso,
 		JanelaRecuperacaoS: f.JanelaRecuperacaoS, PrazoS: f.PrazoS, TetoExecucaoUSD: f.TetoExecucaoUSD, TetoDiaUSD: f.TetoDiaUSD, TetoMesUSD: f.TetoMesUSD,
-		PerfilLeitura: f.PerfilLeitura, PastasLeitura: f.PastasLeitura}
+		PerfilLeitura: f.PerfilLeitura, PastasLeitura: f.PastasLeitura, Avatar: f.Avatar, Cor: f.Cor}
 	str := func(dst *string, v *string) {
 		if v != nil {
 			*dst = *v
@@ -471,6 +482,8 @@ func (s *Service) Editar(ctx context.Context, id string, e Edicao) (Funcionario,
 	str(&n.PoliticaPerdida, e.PoliticaPerdida)
 	str(&n.Aviso, e.Aviso)
 	str(&n.PerfilLeitura, e.PerfilLeitura)
+	str(&n.Avatar, e.Avatar)
+	str(&n.Cor, e.Cor)
 	if e.PastasLeitura != nil {
 		n.PastasLeitura = *e.PastasLeitura
 	}
@@ -495,14 +508,29 @@ func (s *Service) Editar(ctx context.Context, id string, e Edicao) (Funcionario,
 	agora := s.agora()
 	novo := f
 	novo.AgendaCron, novo.Fuso = n.AgendaCron, n.Fuso
-	_, err = s.o.DB.ExecContext(ctx, `UPDATE funcionario SET nome=?, papel=?, instrucoes=?, comando_coleta=?, modelo=?, esforco=?, conta=?, pasta=?, perfil_leitura=?, pastas_leitura=?, agenda_cron=?, fuso=?,
-		politica_perdida=?, janela_recuperacao_s=?, prazo_s=?, teto_execucao_usd=?, teto_dia_usd=?, teto_mes_usd=?, aviso=?, versao=versao+1, proxima_execucao=?, atualizado_em=? WHERE id=?`,
+	tx, err := s.o.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return f, err
+	}
+	defer tx.Rollback()
+	// versão 1 = a configuração de antes (quem ainda não tem histórico), na mesma transação da edição
+	if err = s.basePrevia(ctx, tx, id); err != nil {
+		return f, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE funcionario SET nome=?, papel=?, instrucoes=?, comando_coleta=?, modelo=?, esforco=?, conta=?, pasta=?, perfil_leitura=?, pastas_leitura=?, agenda_cron=?, fuso=?,
+		politica_perdida=?, janela_recuperacao_s=?, prazo_s=?, teto_execucao_usd=?, teto_dia_usd=?, teto_mes_usd=?, aviso=?, avatar=?, cor=?, versao=versao+1, proxima_execucao=?, atualizado_em=? WHERE id=?`,
 		n.Nome, n.Papel, n.Instrucoes, n.ComandoColeta, n.Modelo, n.Esforco, n.Conta, n.Pasta, nulo(n.PerfilLeitura), pastasJSON(n.PastasLeitura), nulo(n.AgendaCron), n.Fuso,
-		n.PoliticaPerdida, n.JanelaRecuperacaoS, n.PrazoS, n.TetoExecucaoUSD, n.TetoDiaUSD, n.TetoMesUSD, n.Aviso, nulo(proxima(novo, agora)), fmtT(agora), id)
+		n.PoliticaPerdida, n.JanelaRecuperacaoS, n.PrazoS, n.TetoExecucaoUSD, n.TetoDiaUSD, n.TetoMesUSD, n.Aviso, n.Avatar, n.Cor, nulo(proxima(novo, agora)), fmtT(agora), id)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return f, inv("já existe um funcionário com o nome %q", n.Nome)
+			return f, inv("já existe um agente com o nome %q", n.Nome)
 		}
+		return f, err
+	}
+	if err := s.versionarEdicao(ctx, tx, id, origem); err != nil {
+		return f, err
+	}
+	if err := tx.Commit(); err != nil {
 		return f, err
 	}
 	s.emitir("funcionario.editado", id, "", f.Estado)
@@ -544,6 +572,9 @@ func (s *Service) MudarEstado(ctx context.Context, id, estado, motivo string) (F
 		estado, motivo, falhas, nulo(prox), fmtT(agora), id)
 	if err != nil {
 		return f, err
+	}
+	if estado == EstadoAtivo {
+		s.fecharRetomada(ctx, id) // reativar na mão encerra o pedido de retomada pendente (plano 142)
 	}
 	s.emitir("funcionario.estado", id, "", estado)
 	return s.Obter(ctx, id)

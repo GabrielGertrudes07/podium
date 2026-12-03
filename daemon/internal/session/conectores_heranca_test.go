@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	nomeLoja  = "claude.ai LOJA MCP"
+	nomeLoja   = "claude.ai LOJA MCP"
 	nomeBanco  = "banco"
 	nomeGithub = "github"
 )

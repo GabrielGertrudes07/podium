@@ -3,6 +3,7 @@ package awake
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -136,4 +137,71 @@ func TestKeeperProcessoMortoSemSessaoAtivaNaoReliga(t *testing.T) {
 	if k.Holding() || starts != 1 {
 		t.Fatalf("sem sessão ativa não religa e não finge que segura: segurando=%v starts=%d", k.Holding(), starts)
 	}
+}
+
+func TestKeeperAjusteDesligado(t *testing.T) {
+	// defeito nomeado: o ajuste "Manter o Mac acordado" desligado e o caffeinate continuar segurando o Mac com sessão ativa
+	p := &fakeProc{}
+	starts := 0
+	ligado := true
+	var errStart error
+	k := &Keeper{
+		Active:  func(context.Context) (int, error) { return 2, nil },
+		Start:   func() (Proc, error) { starts++; return p, errStart },
+		Grace:   time.Minute,
+		Enabled: func(context.Context) bool { return ligado },
+	}
+	ctx := context.Background()
+	k.Tick(ctx)
+	if e := k.Estado(ctx); !e.Ligado || !e.Rodando || e.Ativas != 2 {
+		t.Fatalf("ligado com sessões ativas: %+v", e)
+	}
+	ligado = false
+	k.Tick(ctx) // solta na hora, sem esperar a folga
+	if k.Holding() || p.stops != 1 {
+		t.Fatalf("desligado: holding=%v stops=%d, quero solto e 1 stop", k.Holding(), p.stops)
+	}
+	k.Tick(ctx)
+	if starts != 1 {
+		t.Fatalf("desligado não pode subir outro caffeinate: starts=%d", starts)
+	}
+	if e := k.Estado(ctx); e.Ligado || e.Rodando {
+		t.Fatalf("estado desligado: %+v", e)
+	}
+	ligado, errStart = true, errors.New("sem permissão")
+	k.Tick(ctx)
+	if e := k.Estado(ctx); e.Rodando || e.Erro == "" {
+		t.Fatalf("falha ao subir deve aparecer no estado: %+v", e)
+	}
+}
+
+func TestEstadoNaoTravaOTickEnquantoLeOAjuste(t *testing.T) {
+	// defeito nomeado: Estado() lia o ajuste (SQLite) com k.mu travado e um GET lento segurava o Tick
+	entrou, solta := make(chan struct{}), make(chan struct{})
+	var lidas atomic.Int32
+	k := &Keeper{
+		Active: func(context.Context) (int, error) { return 1, nil },
+		Start:  func() (Proc, error) { return &fakeProc{}, nil },
+		Grace:  time.Minute,
+		Enabled: func(context.Context) bool {
+			if lidas.Add(1) == 1 { // só a 1ª leitura (a do Estado) fica presa
+				close(entrou)
+				<-solta
+			}
+			return true
+		},
+	}
+	ctx := context.Background()
+	feito := make(chan struct{})
+	go func() { k.Estado(ctx); close(feito) }()
+	<-entrou
+	tick := make(chan struct{})
+	go func() { k.Tick(ctx); close(tick) }()
+	select {
+	case <-tick:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Tick ficou preso atrás do Estado lento")
+	}
+	close(solta)
+	<-feito
 }

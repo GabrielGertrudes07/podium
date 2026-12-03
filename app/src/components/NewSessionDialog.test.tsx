@@ -95,6 +95,13 @@ const botaoAbrir = () => screen.getByRole("button", { name: "Abrir sessão" });
 const maisOpcoes = (u: U) => u.click(screen.getByRole("button", { name: /Mais opções/ }));
 const pasta = () => screen.getByRole("combobox", { name: /Pasta do projeto/ });
 
+/** Plano 238: a pasta nasce vazia; quem só quer criar a sessão escolhe uma pasta qualquer antes de abrir. */
+async function abrirAgora(u: U) {
+  const campo = pasta() as HTMLInputElement;
+  if (campo.value === "") await u.type(campo, "~/vazio");
+  await u.click(botaoAbrir());
+}
+
 async function passo2(u: U, conta = /^principal/) {
   await u.click(screen.getByRole("radio", { name: conta }));
   await u.click(continuar());
@@ -104,6 +111,7 @@ async function passo3(u: U, conta = /^principal/) {
   await passo2(u, conta);
   await u.click(continuar());
   await screen.findByRole("combobox", { name: /Pasta do projeto/ });
+  await u.type(pasta(), "~/"); // plano 238: a pasta nasce vazia; estes testes partem do início do home
 }
 
 describe("NewSessionDialog — passo 1 (conta)", () => {
@@ -213,8 +221,8 @@ describe("NewSessionDialog — passo 2 (agente e opções)", () => {
     expect(await screen.findByLabelText("Modelo")).toHaveValue("claude-sonnet-5-5"); // plano 87: o padrão do chat é o Sonnet
     expect(screen.getByTestId("ns-agente")).toHaveTextContent("Claude Code");
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ agent: "claude", model: "claude-sonnet-5-5", account: "principal" });
   });
@@ -226,9 +234,9 @@ describe("NewSessionDialog — passo 2 (agente e opções)", () => {
     expect(screen.queryByRole("radiogroup", { name: "Área" })).not.toBeInTheDocument();
     expect(continuar()).toBeEnabled(); // a área não trava mais o passo
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
     expect(screen.getByTestId("ns-resumo")).not.toHaveTextContent(/Pessoal|Trabalho/);
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ area: "pessoal" });
   });
@@ -296,8 +304,8 @@ describe("NewSessionDialog — compacta (plano 26, itens D e F)", () => {
     await u.type(screen.getByLabelText(/Título \(opcional\)/), "Faxina");
     await maisOpcoes(u); // recolhe
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ worktree: true, title: "Faxina", area: "pessoal" });
   });
@@ -316,7 +324,7 @@ describe("NewSessionDialog — compacta (plano 26, itens D e F)", () => {
     const { u } = await abrir();
     await passo3(u);
     const resumo = screen.getByTestId("ns-resumo");
-    expect(resumo).toHaveTextContent(/principal · Claude Code · claude-sonnet-5-5$/);
+    expect(resumo).toHaveTextContent(/principal · Claude Code · Sonnet 5.5$/);
     expect(resumo.className).toContain("truncate");
   });
 });
@@ -493,7 +501,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await waitFor(() => expect(pasta()).toHaveValue("~/Projetos/app-novo/"));
     expect(await screen.findByTestId("pasta-nova")).toHaveTextContent("Será criada em ~/Projetos/app-novo");
     expect(posts).toHaveLength(0); // nada criado antes de abrir
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toMatchObject({ folder: "~/Projetos/app-novo", create_folder: true });
   });
@@ -512,7 +520,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await passo3(u);
     await u.type(pasta(), "Projetos/outra/");
     await screen.findByTestId("pasta-nova");
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toMatchObject({ folder: "~/Projetos/outra", create_folder: true });
   });
@@ -532,7 +540,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     expect(screen.getByText(/digite a pasta do projeto/)).toBeInTheDocument();
     await u.type(pasta(), "~/Projetos/podium");
     expect(botaoAbrir()).toBeEnabled();
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body.folder).toBe(`${HOME}/Projetos/podium`);
   });
@@ -545,8 +553,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await u.selectOptions(screen.getByLabelText("Esforço"), "xhigh");
     await u.type(screen.getByLabelText(/Título \(opcional\)/), "  Rotina  ");
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ worktree: true, effort: "xhigh", title: "Rotina" });
   });
@@ -562,8 +570,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await maisOpcoes(u); // recolhe: o valor continua e o gatilho mostra "em uso"
     expect(screen.getByRole("button", { name: /Mais opções/ })).toHaveTextContent("em uso");
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ orchestrator: true, parent_id: null });
   });
@@ -575,8 +583,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     expect(caixa).toBeChecked();
     await u.click(caixa);
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).not.toHaveProperty("lean");
     expect(posts[0].body).not.toHaveProperty("skills");
@@ -589,8 +597,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await u.click(screen.getByRole("checkbox", { name: /Abrir como terminal/ }));
     expect(screen.getByRole("checkbox", { name: /Conversa leve/ })).not.toBeChecked();
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ mode: "terminal" });
     expect(posts[0].body).not.toHaveProperty("lean");
@@ -609,8 +617,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await passo2(u);
     await u.selectOptions(screen.getByLabelText("Modelo"), "claude-opus-5-5");
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ model: "claude-opus-5-5" });
   });
@@ -627,7 +635,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     const { u, onCreated } = await abrir();
     await passo3(u, /^principal/);
     await u.type(pasta(), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body.orchestrator).toBe(false);
   });
@@ -643,8 +651,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await u.click(caixa);
     expect(localStorage.getItem("podium.chat.novas")).toBeNull();
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ agent: "claude", mode: "terminal" });
     localStorage.removeItem("podium.chat.novas");
@@ -655,7 +663,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     const { u, onCreated } = await abrir();
     await passo3(u, /^principal/);
     await u.type(pasta(), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     // marcado = sem `mode`: o daemon escolhe o padrão (chat; terminal se o claude não fala o protocolo). Mandar "chat" explícito daria 424 nesse caso.
     expect(posts[0].body).toMatchObject({ agent: "claude" });
@@ -667,7 +675,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     const { u, onCreated } = await abrir();
     await passo3(u, /^codex/);
     await u.type(pasta(), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ agent: "codex" });
     expect(posts[0].body).not.toHaveProperty("mode");
@@ -678,7 +686,7 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     const { u, onCreated } = await abrir();
     await passo3(u, /^codex/);
     await u.type(pasta(), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ agent: "codex", model: "gpt-6.2-astra", account: "codex" });
   });
@@ -695,8 +703,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     expect(opcoes).toEqual(["Novo 9", "Velho 1"]); // plano 75: nome amigável, o id fica no value
     expect(screen.getByLabelText("Modelo")).toHaveValue("claude-novo-9");
       await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ model: "claude-novo-9" });
     expect(posts[0].body).not.toHaveProperty("budget_usd"); // sem orçamento digitado, o campo nem vai
@@ -724,8 +732,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     expect(screen.getByLabelText("Esforço")).toHaveValue("max");
     expect(screen.queryByTestId("ns-aviso-esforco")).toBeNull();
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ model: "claude-a", effort: "max" });
   });
@@ -740,8 +748,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     expect(screen.getByText(/digite o modelo/)).toBeInTheDocument();
     await u.type(campoModelo, "claude-opus-5-5");
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ model: "claude-opus-5-5" });
   });
@@ -761,8 +769,8 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await u.type(campo, "2,5");
     expect(continuar()).toBeEnabled();
     await u.click(continuar());
-    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "Projetos/podium");
-    await u.click(botaoAbrir());
+    await u.type(await screen.findByRole("combobox", { name: /Pasta do projeto/ }), "~/Projetos/podium");
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts[0].body).toMatchObject({ budget_usd: 2.5 });
   });
@@ -773,14 +781,14 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await u.type(pasta(), "Projetos/podium");
     // 1) rede cai: a requisição pode ter chegado, a retentativa leva a MESMA chave
     postStatus = -1;
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui falar com o daemon");
     // 2) 429: o dono vai trocar de conta, o corpo muda; a chave tem que ser outra (senão 409 idempotency_conflict)
     postStatus = 429;
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Cota da conta esgotada. Volte e escolha outra conta"));
     postStatus = 201;
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(posts).toHaveLength(3);
     expect(posts[0].key).toBeTruthy();
@@ -796,12 +804,12 @@ describe("NewSessionDialog — passo 3 (pasta)", () => {
     await passo3(u);
     await u.type(pasta(), "Projetos/podium");
     postStatus = 429;
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     expect(await screen.findByRole("alert")).toHaveTextContent("Cota da conta esgotada.");
     expect(screen.queryByRole("button", { name: "Abrir Primeiros passos" })).toBeNull();
     postStatus = 424;
     postErro = { code: "agent_not_found", message: "O agente claude não foi encontrado neste Mac." };
-    await u.click(botaoAbrir());
+    await abrirAgora(u);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("O agente claude não foi encontrado"));
     await u.click(screen.getByRole("button", { name: "Abrir Primeiros passos" }));
     expect(onAbrirPassos).toHaveBeenCalledTimes(1);

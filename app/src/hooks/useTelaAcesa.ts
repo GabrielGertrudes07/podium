@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AwakeDisplay } from "@contrato/types";
 import { Api, ApiError, type DaemonConfig } from "@/lib/api";
+import { useIntervaloVisivel } from "./useIntervaloVisivel";
 
 /** De quanto em quanto tempo o app relê o estado real (o daemon religa o caffeinate sozinho; o app só reflete). */
 export const TELA_POLL_MS = 15_000;
@@ -65,12 +66,11 @@ export function useTelaAcesa(cfg: DaemonConfig) {
   useEffect(() => {
     alive.current = true;
     void ler();
-    const t = setInterval(() => void ler(), TELA_POLL_MS);
     return () => {
       alive.current = false;
-      clearInterval(t);
     };
   }, [ler]);
+  useIntervaloVisivel(() => void ler(), TELA_POLL_MS);
 
   const alternar = useCallback(
     async (ligar: boolean) => {

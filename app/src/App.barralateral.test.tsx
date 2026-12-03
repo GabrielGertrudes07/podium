@@ -46,7 +46,7 @@ describe("barra lateral (plano 86)", () => {
     await screen.findAllByText("Revisão pós-Core");
     const nav = within(barra()).getByRole("navigation", { name: "Telas" });
     const botoes = within(nav).getAllByRole("button");
-    expect(botoes.map((b) => b.textContent)).toEqual(["Sessões", "Para você", "Dashboard", "Esforços", "Funcionários", "Histórico", "Contas"]);
+    expect(botoes.map((b) => b.textContent)).toEqual(["Sessões", "Dashboard", "Agentes", "Histórico", "Contas"]);
     expect(botoes[0]).toHaveAttribute("aria-pressed", "true");
     await u.click(within(nav).getByRole("button", { name: "Dashboard" }));
     expect(await screen.findByRole("main", { name: "Dashboard" })).toBeInTheDocument();
@@ -68,39 +68,43 @@ describe("barra lateral (plano 86)", () => {
     expect(within(screen.getByTestId("conteudo")).queryByRole("navigation", { name: "Telas" })).not.toBeInTheDocument();
   });
 
-  it("Fila: rótulo sempre visível; com 2 pedidos mostra o contador 2 e o nome acessível diz quantos esperam; clicar abre a Fila", async () => {
+  it("plano 175: sem aba Fila; o item Sessões leva o número de sessões que esperam, em tom neutro (2 pedidos da mesma sessão contam 1)", async () => {
     fila = [pedido({ session_id: orq.id, command: "ls" }), pedido({ session_id: orq.id, command: "pwd" })];
     daemon();
-    const u = userEvent.setup();
     render(<App />);
-    const botao = await screen.findByRole("button", { name: "Fila: 2 pedidos esperam você" });
-    expect(barra()).toContainElement(botao);
-    expect(within(botao).getByTestId("sino-rotulo")).toHaveTextContent("Fila");
-    expect(within(botao).getByTestId("sino-contador")).toHaveTextContent("2");
-    await u.click(botao);
-    expect(await screen.findByRole("main", { name: "Fila" })).toBeInTheDocument();
-    expect(botao).toHaveAttribute("aria-pressed", "true");
+    const ind = await screen.findByTestId("indicador-sessoes");
+    expect(ind).toHaveTextContent("1");
+    expect(ind.className).not.toMatch(/bg-wait/);
+    expect(within(barra()).queryByRole("button", { name: /Fila/ })).not.toBeInTheDocument();
   });
 
-  it("Fila sem pedidos: rótulo continua, sem contador", async () => {
+  it("plano 175: sem sessão esperando, sem indicador", async () => {
     daemon();
     render(<App />);
-    const botao = await screen.findByRole("button", { name: "Fila: nada esperando você" });
-    expect(within(botao).getByTestId("sino-rotulo")).toHaveTextContent("Fila");
-    expect(within(botao).queryByTestId("sino-contador")).not.toBeInTheDocument();
+    await screen.findAllByText("Revisão pós-Core");
+    expect(screen.queryByTestId("indicador-sessoes")).not.toBeInTheDocument();
   });
 
-  it("Preferências: botão com texto na barra lateral abre o painel ao lado; Esc fecha", async () => {
+  it("Configurações: botão com texto na barra lateral abre a tela inteira de configurações", async () => {
     daemon();
     const u = userEvent.setup();
     render(<App />);
     await screen.findAllByText("Revisão pós-Core");
-    const botao = within(barra()).getByRole("button", { name: "Preferências" });
+    const botao = within(barra()).getByRole("button", { name: /^Configurações/ });
+    expect(botao).toHaveAttribute("data-tour", "preferencias");
     await u.click(botao);
-    const painel = screen.getByRole("dialog", { name: "Preferências" });
-    expect(painel.className).toMatch(/\bleft-full\b/);
-    await u.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Preferências" })).not.toBeInTheDocument();
+    expect(screen.getByRole("main", { name: "Configurações" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Seções de configuração" })).toBeInTheDocument();
+    expect(botao).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("⌘, abre as Configurações em qualquer tela", async () => {
+    daemon();
+    const u = userEvent.setup();
+    render(<App />);
+    await screen.findAllByText("Revisão pós-Core");
+    await u.keyboard("{Meta>},{/Meta}");
+    expect(screen.getByRole("main", { name: "Configurações" })).toBeInTheDocument();
   });
 
   it("gasto de hoje continua legível para leitor de tela: 'Hoje US$ …'", async () => {

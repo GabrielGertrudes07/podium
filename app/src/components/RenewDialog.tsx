@@ -133,7 +133,7 @@ export function RenewDialog({ cfg, item, onClose, onRenewed }: Props) {
           )}
         </div>
         {carga === "carregando" && (
-          <p role="status" className="rounded-2xl border border-border p-3 text-muted-foreground">
+          <p role="status" className="rounded-2xl bg-superficie-3 p-3 text-muted-foreground">
             Gerando o resumo…
           </p>
         )}
@@ -197,7 +197,7 @@ export function RenewDialog({ cfg, item, onClose, onRenewed }: Props) {
                 }}
                 className={cn(
                   "flex min-h-9 flex-col items-start gap-0.5 rounded-2xl border px-3 py-1.5 text-left",
-                  on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/60",
+                  on ? "border-foreground/50 bg-muted" : "border-border hover:bg-muted/60",
                   motivo !== "" && "opacity-50",
                 )}
               >

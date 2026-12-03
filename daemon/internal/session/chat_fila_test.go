@@ -22,23 +22,49 @@ func enfileirar(t *testing.T, r *ChatRunner, id, texto string) api.ChatMessageRe
 }
 
 // textoDoUsuario devolve o texto da próxima mensagem do dono que aparecer depois da "lento" que abriu o turno.
+// textoDoUsuario devolve o que o dono mandou na entrega da fila: um evento por mensagem (plano 167), juntos por linha em branco aqui.
 func textoDoUsuario(t *testing.T, ch chan api.ChatEvent) string {
 	t.Helper()
-	var got string
-	espera(t, ch, "mensagem do dono", func(e api.ChatEvent) bool {
-		if e.Kind != api.ChatMessage || e.Role != "user" {
-			return false
-		}
-		var partes []string
-		for _, b := range e.Blocks {
-			if b.Type == api.BlockText {
-				partes = append(partes, b.Text)
+	var textos []string
+	espera(t, ch, "mensagens do dono", func(e api.ChatEvent) bool {
+		if e.Kind == api.ChatMessage && e.Role == "user" {
+			var partes []string
+			for _, b := range e.Blocks {
+				if b.Type == api.BlockText {
+					partes = append(partes, b.Text)
+				}
+			}
+			if x := strings.Join(partes, ""); x != "lento" {
+				textos = append(textos, x)
 			}
 		}
-		got = strings.Join(partes, "")
-		return got != "lento"
+		return e.Kind == api.ChatQueue && e.Queue != nil && e.Queue.Action == api.QueueSent
 	})
-	return got
+	return strings.Join(textos, "\n\n")
+}
+
+// Plano 167 — Defeito: 3 mensagens da fila viravam UMA bolha. Cada pendente é um evento de usuário próprio (e ao agente vai uma só).
+func TestFilaEntregaGeraUmEventoPorMensagem(t *testing.T) {
+	t.Parallel()
+	r, ch := startHelper(t, nil)
+	enviar(t, r, "c0", "lento")
+	espera(t, ch, "turn_start", kind(api.ChatTurnStart))
+	for _, m := range []string{"a", "b", "c"} {
+		enfileirar(t, r, "id-"+m, m)
+	}
+	if ok, err := r.InterruptTurn(); err != nil || !ok {
+		t.Fatalf("interrupt = %v %v", ok, err)
+	}
+	var got []string
+	espera(t, ch, "entrega", func(e api.ChatEvent) bool {
+		if e.Kind == api.ChatMessage && e.Role == "user" && len(e.Blocks) > 0 && e.Blocks[0].Text != "lento" {
+			got = append(got, e.Blocks[0].Text)
+		}
+		return e.Kind == api.ChatQueue && e.Queue != nil && e.Queue.Action == api.QueueSent
+	})
+	if strings.Join(got, "|") != "a|b|c" {
+		t.Fatalf("eventos de usuário = %v, quer [a b c]", got)
+	}
 }
 
 // 6a — Defeito: mensagem escrita com o turno em andamento ficava só no app (ou ia ao claude e se perdia). Agora não vai ao claude

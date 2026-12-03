@@ -63,7 +63,7 @@ func TestMigration5000AplicadaDepoisDasOutrasPreservaEsforcosExistentes(t *testi
 	if _, err := s.db.ExecContext(ctx, `DROP TABLE effort_plano`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM schema_migration WHERE version = 5000`); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM schema_migration WHERE version IN (5000, 9971)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Migrate(ctx); err != nil {

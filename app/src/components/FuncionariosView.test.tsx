@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api";
 import { execucao, funcionario } from "@/test/funcionarioFixtures";
 import { FuncionariosView } from "./FuncionariosView";
 import type { FuncionariosApi } from "./FuncionarioDetalhe";
+import type { MetricasFuncionarios } from "./agentes/tipos";
 
 function apiFalsa(extra: Partial<Record<keyof FuncionariosApi, unknown>> = {}) {
   return {
@@ -26,6 +27,25 @@ function monta(api: FuncionariosApi, over: Partial<Parameters<typeof Funcionario
   render(<FuncionariosView {...props} />);
   return props;
 }
+
+/** Formato real de GET /v1/funcionarios/metricas (daemon/internal/api/funcionarios_metricas.go), escrito à mão. */
+const metricasReais = (id: string): MetricasFuncionarios => ({
+  dias: 14,
+  de: "2026-11-19",
+  ate: "2026-12-02",
+  funcionarios: [
+    {
+      funcionario_id: id,
+      execucoes: 3,
+      custo_usd: 91,
+      taxa_sucesso: 2 / 3,
+      duracao_mediana_s: 40,
+      duracao_p95_s: 90,
+      ultima_entrega_em: "2026-12-01T10:00:00Z",
+      serie: Array.from({ length: 14 }, (_, i) => ({ dia: `2026-11-${19 + i}`, custo_usd: i, total: i % 2, por_estado: (i % 2 ? { entregue: 1 } : {}) as Record<string, number> })),
+    },
+  ],
+});
 
 describe("FuncionariosView: lista", () => {
   it("mostra agenda em português, gasto × teto global e o selo do último estado", async () => {
@@ -94,25 +114,31 @@ describe("FuncionariosView: detalhe", () => {
     expect(props.onAtualizado).toHaveBeenCalled();
   });
 
-  it("campos de analista ficam desabilitados com o aviso da próxima fatia; editar manda só o que mudou", async () => {
+  it("Editar abre o formulário preenchido e salvar manda só o que mudou", async () => {
     const api = apiFalsa();
-    await abre(api);
-    expect(screen.getByLabelText(/Modelo/)).toBeDisabled();
-    expect(screen.getAllByText(/chega na próxima fatia/).length).toBeGreaterThan(0);
-    const nome = screen.getByLabelText("Nome");
+    const props = await abre(api);
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const dlg = screen.getByRole("dialog", { name: /Editar Cobrador/ });
+    const nome = within(dlg).getByLabelText("Nome");
+    expect(nome).toHaveValue("Cobrador");
+    expect(within(dlg).getByRole("radio", { name: /Script/ })).toBeChecked();
+    expect(within(dlg).getByRole("radio", { name: /Analista/ })).toBeDisabled(); // o tipo não muda depois de criado
     await userEvent.clear(nome);
     await userEvent.type(nome, "Cobrador 2");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Salvar" }));
     expect(api.editarFuncionario).toHaveBeenCalledWith("f1", { nome: "Cobrador 2" });
     expect(await screen.findByText(/vale a partir da próxima execução/i)).toBeInTheDocument();
+    expect(props.onAtualizado).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("esquecer estado pede confirmação antes de apagar o cursor", async () => {
+  it("esquecer onde parou pede confirmação antes de apagar o cursor", async () => {
     const api = apiFalsa();
     await abre(api);
-    await userEvent.click(screen.getByRole("button", { name: "Esquecer estado" }));
+    const perigo = screen.getByRole("region", { name: "Zona de perigo" });
+    await userEvent.click(await within(perigo).findByRole("button", { name: "Esquecer onde parou" }));
     expect(api.esquecerEstadoFuncionario).not.toHaveBeenCalled();
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Esquecer estado" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Esquecer" }));
     await waitFor(() => expect(api.esquecerEstadoFuncionario).toHaveBeenCalledWith("f1"));
   });
 
@@ -145,10 +171,128 @@ describe("FuncionariosView: detalhe", () => {
     await abre(api, true);
     expect(screen.getByRole("button", { name: "Executar agora" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pausar" })).toBeInTheDocument();
-    for (const nome of ["Salvar", "Testar", "Aposentar", "Esquecer estado", "Salvar notas"]) expect(screen.queryByRole("button", { name: nome })).toBeNull();
+    for (const nome of ["Salvar", "Editar", "Testar", "Aposentar", "Esquecer onde parou", "Escrever nota", "Editar notas", "Salvar notas", "Definir teto", "Novo agente"]) expect(screen.queryByRole("button", { name: nome })).toBeNull();
     expect(screen.queryByLabelText("Nome")).toBeNull();
-    await userEvent.click(await screen.findByRole("button", { expanded: false }));
-    await screen.findByRole("heading", { name: /Entrega de/ });
+    expect(screen.getByTestId("avatar-funcionario")).toBeInTheDocument(); // o bonequinho aparece no celular também
+    const hist = await screen.findByRole("region", { name: "Histórico" });
+    await userEvent.click(await within(hist).findByRole("button", { expanded: false }));
+    await within(hist).findByRole("heading", { name: /Entrega de/ });
     expect(screen.queryByRole("button", { name: "Conversar" })).toBeNull();
+  });
+});
+
+describe("FuncionariosView: painel (plano 141)", () => {
+  const a = funcionario({ id: "a", nome: "Ativo" });
+  const b = funcionario({ id: "b", nome: "Falhou", falhas_seguidas: 1 });
+  const c = funcionario({ id: "c", nome: "Rodando" });
+  const d = funcionario({ id: "d", nome: "Pausado", estado: "pausado" });
+  const e = funcionario({ id: "e", nome: "Rascunho", estado: "rascunho", proxima_execucao: undefined });
+  const g = funcionario({ id: "g", nome: "Alerta" });
+  const porAgente: Record<string, ReturnType<typeof execucao>> = {
+    a: execucao({ funcionario_id: "a" }),
+    b: execucao({ funcionario_id: "b", estado: "falhou_definitiva", motivo: "connection refused" }),
+    c: execucao({ funcionario_id: "c", estado: "rodando" }),
+    g: execucao({ funcionario_id: "g", alertas: "custo 3× a média" }),
+  };
+  const lista = [a, b, c, d, e, g];
+  const apiPainel = (extra: Partial<Record<keyof FuncionariosApi, unknown>> = {}) =>
+    apiFalsa({ execucoesFuncionario: vi.fn(async (id: string) => ({ execucoes: porAgente[id] ? [porAgente[id]] : [] })), ...extra });
+  const nomes = () => screen.getAllByRole("article").map((x) => within(x).getAllByRole("button")[0]!.textContent);
+
+  async function painel(over: Partial<Parameters<typeof FuncionariosView>[0]> = {}, api = apiPainel()) {
+    const props = monta(api, { lista, ...over });
+    await waitFor(() => expect(screen.getAllByTestId("ultimo-estado")).toHaveLength(6));
+    return { api, props };
+  }
+
+  it("sem filtro: todos os agentes, com o filtro 'Todos 6' pressionado", async () => {
+    await painel();
+    expect(nomes()).toEqual(["Ativo", "Falhou", "Rodando", "Pausado", "Rascunho", "Alerta"]);
+    expect(screen.getByRole("button", { name: /Todos 6/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it.each([
+    ["Precisam de mim 2", ["Falhou", "Alerta"]],
+    ["Rodando 1", ["Rodando"]],
+    ["Pausados 1", ["Pausado"]],
+    ["Rascunhos 1", ["Rascunho"]],
+    ["Falharam 1", ["Falhou"]],
+  ])("filtro %s mostra só os agentes dele", async (rotulo, esperados) => {
+    await painel();
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${rotulo}$`) }));
+    expect(nomes()).toEqual(esperados);
+    await userEvent.click(screen.getByRole("button", { name: /Todos 6/ }));
+    expect(nomes()).toHaveLength(6);
+  });
+
+  it("contadores do topo são botões que aplicam o mesmo filtro", async () => {
+    await painel({ resumo: { gasto_mes_usd: 3, teto_global_mes_usd: 25, atrasados: 0, rodando: 1 } });
+    const topo = screen.getByTestId("funcionarios-topo");
+    await userEvent.click(within(topo).getByRole("button", { name: /1 rodando/ }));
+    expect(nomes()).toEqual(["Rodando"]);
+    await userEvent.click(within(topo).getByRole("button", { name: /2 pedem você/ }));
+    expect(nomes()).toEqual(["Falhou", "Alerta"]);
+    await userEvent.click(within(topo).getByRole("button", { name: /1 falhou/ }));
+    expect(nomes()).toEqual(["Falhou"]);
+  });
+
+  it("cartão em alerta tem borda de atenção e o texto do alerta; o que falhou mostra o motivo", async () => {
+    await painel();
+    expect(screen.getByTestId("funcionario-g").className).toContain("border-wait");
+    expect(screen.getByTestId("funcionario-g")).toHaveTextContent("custo 3× a média");
+    expect(screen.getByTestId("funcionario-b")).toHaveTextContent("connection refused");
+    expect(screen.getByTestId("funcionario-a").className).not.toContain("border-wait");
+  });
+
+  it("filtro sem resultado diz isso e oferece voltar a todos", async () => {
+    const api = apiPainel();
+    const props = { lista: [d, a], resumo: null, carga: "ok" as const, message: "", api, onReload: vi.fn(), onAtualizado: vi.fn() };
+    const { rerender } = render(<FuncionariosView {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Pausados 1$/ }));
+    rerender(<FuncionariosView {...props} lista={[funcionario({ ...a, estado: "ativo" })]} />); // o agente foi reativado
+    expect(screen.getByTestId("filtro-vazio")).toHaveTextContent("Nenhum agente neste filtro.");
+    await userEvent.click(screen.getByRole("button", { name: "Ver todos" }));
+    expect(nomes()).toEqual(["Ativo"]);
+  });
+
+  it("sem métricas (null ou rota ausente): cartões sem sparkline e sem alerta de erro", async () => {
+    await painel({ metricas: null });
+    expect(screen.queryByRole("img", { name: /Custo dos últimos/ })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("com métricas: sparkline só no cartão do agente que tem série", async () => {
+    await painel({ metricas: metricasReais("a") });
+    expect(within(screen.getByTestId("funcionario-a")).getByRole("img", { name: /Custo dos últimos 14 dias/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId("funcionario-b")).queryByRole("img")).toBeNull();
+  });
+
+  it("lê `funcionarios` do contrato real: cartão mostra custo e taxa de sucesso do agente, o outro fica sem", async () => {
+    await painel({ metricas: metricasReais("a") });
+    expect(screen.getByTestId("funcionario-a")).toHaveTextContent("14 dias US$ 91,00");
+    expect(screen.getByTestId("funcionario-a")).toHaveTextContent("67% ok");
+    expect(screen.getByTestId("funcionario-b")).not.toHaveTextContent("14 dias");
+  });
+
+  it("evento de um agente (ticks) refaz a execução só dele, não a de todos", async () => {
+    const api = apiPainel();
+    const props = { lista, resumo: null, carga: "ok" as const, message: "", api, onReload: vi.fn(), onAtualizado: vi.fn() };
+    const { rerender } = render(<FuncionariosView {...props} tick={0} ticks={{}} />);
+    await waitFor(() => expect(screen.getAllByTestId("ultimo-estado")).toHaveLength(6));
+    const chamadas = api.execucoesFuncionario as unknown as ReturnType<typeof vi.fn>;
+    expect(chamadas).toHaveBeenCalledTimes(6);
+    chamadas.mockClear();
+    porAgente.b = execucao({ funcionario_id: "b", estado: "entregue" });
+    rerender(<FuncionariosView {...props} tick={1} ticks={{ b: 1 }} />);
+    await waitFor(() => expect(within(screen.getByTestId("funcionario-b")).getByTestId("ultimo-estado")).toHaveTextContent("entregue"));
+    expect(chamadas).toHaveBeenCalledTimes(1);
+    expect(chamadas.mock.calls[0]![0]).toBe("b");
+  });
+
+  it("celular: filtros e botões com 44 px e sem sparkline", async () => {
+    await painel({ celular: true, metricas: metricasReais("a") });
+    expect(screen.getByRole("button", { name: /Todos 6/ }).className).toContain("min-h-[44px]");
+    expect(screen.queryByRole("img", { name: /Custo dos últimos/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Novo agente" })).toBeNull();
   });
 });

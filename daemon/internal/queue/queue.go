@@ -227,7 +227,8 @@ func (s *Service) List(ctx context.Context, statuses []string) ([]api.QueueItem,
 		q += ` WHERE status IN (` + strings.Join(ph, ",") + `)`
 	}
 	// Plano 73: permissão pendente da integradora de um lote há mais de 10 min (ela trava o lote inteiro) sobe para o topo.
-	q += ` ORDER BY CASE WHEN status='pendente' AND kind=? AND created_at<=? AND session_id IN (SELECT session_id FROM effort_session WHERE lote_n>0) THEN 0 ELSE 1 END, created_at, id`
+	q += ` ORDER BY CASE WHEN status='pendente' AND kind=? AND created_at<=? AND session_id IN (SELECT session_id FROM effort_session WHERE lote_n>0) THEN 0 ELSE 1 END, created_at, rowid`
+	// rowid, não id: created_at tem resolução de segundo e o UUIDv7 não é monotônico dentro do mesmo milissegundo, então desempatar por id embaralhava a ordem de chegada (flake herdado da main)
 	args = append(args, api.QueueAprovacao, time.Now().UTC().Add(-IntegradoraParadaApos).Format(time.RFC3339))
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -398,10 +399,12 @@ func comPrazo(kind string) bool {
 	return kind == api.QueueAprovacao || kind == api.QueuePedidoOrquestradora || kind == api.QueueVirarOrquestradora || kind == api.QueuePastaExterna || kind == api.QueueCredencial
 }
 
+type pendente struct{ id, kind, key string }
+
 // pendingOf lista os pendentes da sessão. Sem incluiPedidos, o pedido_orquestradora e o virar_orquestradora ficam de fora: ele
 // não depende de hook, então um PostToolUse/Stop da orquestradora não pode fechá-lo (nem aprová-lo).
-func (s *Service) pendingOf(ctx context.Context, sessionID string, incluiPedidos bool) []string {
-	q := `SELECT id FROM queue_item WHERE session_id=? AND status='pendente'`
+func (s *Service) pendingOf(ctx context.Context, sessionID string, incluiPedidos bool) []pendente {
+	q := `SELECT id, kind, dedupe_key FROM queue_item WHERE session_id=? AND status='pendente'`
 	if !incluiPedidos {
 		q += ` AND kind NOT IN ('` + api.QueuePedidoOrquestradora + `','` + api.QueueVirarOrquestradora + `','` + api.QueueAutomacao + `','` + api.QueuePastaExterna + `','` + api.QueueCredencial + `')`
 	}
@@ -410,14 +413,14 @@ func (s *Service) pendingOf(ctx context.Context, sessionID string, incluiPedidos
 		return nil
 	}
 	defer rows.Close()
-	var ids []string
+	var out []pendente
 	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
+		var p pendente
+		if rows.Scan(&p.id, &p.kind, &p.key) == nil {
+			out = append(out, p)
 		}
 	}
-	return ids
+	return out
 }
 
 // SessionEnded fecha como negado os pendentes de uma sessão que acabou (ninguém mais espera).
@@ -426,33 +429,49 @@ func (s *Service) SessionEnded(sessionID string) {
 	defer cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, id := range s.pendingOf(ctx, sessionID, true) {
-		s.closeLocked(ctx, id, api.QueueNegado, MotivoSessaoEncerrada, outcome{})
+	for _, p := range s.pendingOf(ctx, sessionID, true) {
+		s.closeLocked(ctx, p.id, api.QueueNegado, MotivoSessaoEncerrada, outcome{})
 	}
 }
 
 // Observed recebe todo hook que NÃO é PermissionRequest. Se o dono respondeu direto no terminal,
-// o agente segue (PostToolUse) ou recusa (PermissionDenied) e o item pendente da sessão fecha com o
-// motivo "terminal". Aproximação documentada: Stop/UserPromptSubmit com item ainda pendente = negado.
-func (s *Service) Observed(sessionID, event string) {
-	status := ""
+// o agente segue (PostToolUse) ou recusa (PermissionDenied) e o item pendente fecha com o motivo "terminal".
+// Plano 220 (M11): o evento de ferramenta fecha só o pedido DAQUELA ferramenta (tool_name + tool_input do payload,
+// mesma chave do pedido sem o cwd); com subagentes em paralelo, a ferramenta de B não some com o pedido de A.
+// Pergunta (AskUserQuestion) fecha com qualquer AskUserQuestion da sessão: a resposta muda o tool_input.
+// Evento de ferramenta sem tool_name não fecha nada (o item expira ou o Stop o fecha).
+// Aproximação documentada: Stop/UserPromptSubmit com item ainda pendente = negado (fecha todos: o turno acabou).
+func (s *Service) Observed(sessionID, event string, payload json.RawMessage) {
+	status, porFerramenta := "", false
 	switch event {
 	case "PostToolUse", "PostToolUseFailure":
-		status = api.QueueAprovado
-	case "PermissionDenied", "Stop", "StopFailure", "UserPromptSubmit":
+		status, porFerramenta = api.QueueAprovado, true
+	case "PermissionDenied":
+		status, porFerramenta = api.QueueNegado, true
+	case "Stop", "StopFailure", "UserPromptSubmit":
 		status = api.QueueNegado
 	default:
 		return
 	}
+	var p permissionPayload
+	if porFerramenta {
+		if json.Unmarshal(payload, &p) != nil || p.ToolName == "" {
+			return
+		}
+	}
+	match := keyOf(p.ToolName, p.ToolInput)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, id := range s.pendingOf(ctx, sessionID, false) {
-		if s.chat[id] {
+	for _, it := range s.pendingOf(ctx, sessionID, false) {
+		if s.chat[it.id] {
 			continue // o ChatRunner é a única autoridade sobre o pedido do chat: hook de outra ferramenta não o fecha
 		}
-		s.closeLocked(ctx, id, status, MotivoTerminal, outcome{})
+		if porFerramenta && !chaveCasa(it.key, match) && !(it.kind == api.QueuePergunta && p.ToolName == "AskUserQuestion") {
+			continue
+		}
+		s.closeLocked(ctx, it.id, status, MotivoTerminal, outcome{})
 	}
 }
 

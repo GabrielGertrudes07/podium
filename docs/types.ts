@@ -121,19 +121,23 @@ export type FuncionarioExecEstado =
   | "adiada_reinicio"
   | "interrompida_reinicio"
   | "perdida"
-  | "cancelada";
+  | "cancelada"
+  | "aguardando_aprovacao";
 
 export type FuncionarioGatilho = "agenda" | "manual" | "teste" | "recuperacao";
 
 export type FuncionarioErroCodigo =
   | "corpo_invalido" // 400: JSON malformado ou campo desconhecido
+  | "identidade_invalida" // 400: avatar ou cor com mais de 32 caracteres ou fora de [a-z0-9-]
   | "invalido" // 422: valor que o núcleo recusa (a frase em `erro` diz qual)
   | "instrucoes_grandes" // 422: instruções acima de 8 KB
   | "tipo_indisponivel" // 422: analista/leitor em POST/PATCH até os planos 70/72
   | "nao_encontrado" // 404
   | "rodando" // 409: já há execução em andamento (com `desde`)
   | "indisponivel" // 501: conversa com a entrega, até o plano 69
-  | "interno"; // 500
+  | "interno" // 500
+  | "expirado"
+  | "ja_decidido";
 
 export type ChatKind =
   | "turn_start"
@@ -195,7 +199,11 @@ export type ErrorCode =
   | "worktree_not_removable" // CodeWorktreeBlocked: o worktree não pode ser removido agora (sujo, não mergeado, sessão ativa); a mensagem diz o que falta.
   | "gone" // CodeGone: código de pareamento inválido, usado ou vencido (HTTP 410, plano 09).
   | "agent_not_found" // CodeAgentNotFound: o binário do agente (claude/codex) não foi achado no PATH do daemon (HTTP 424, plano 54); a mensagem diz o PATH usado e o que fazer.
+  | "preview_failed" // CodePreviewFailed: a prévia do app do worktree não subiu (morreu no início ou a porta não abriu; HTTP 424, plano 180); a mensagem traz o fim do log do processo.
   | "misdirected_host" // CodeMisdirected: o cabeçalho Host da requisição não é um dos permitidos (HTTP 421, defesa contra DNS rebinding, plano 09).
+  | "versao_desatualizada" // CodeVersaoDesatualizada: o PATCH/import levou uma versão que já mudou (dois dispositivos editando; HTTP 409; o corpo traz os valores atuais).
+  | "travado_por_ambiente" // CodeTravadoPorAmbiente: a chave é definida por uma variável de ambiente do serviço do Podium (HTTP 409); a mensagem diz qual.
+  | "funcionalidade_bloqueada" // CodeFuncionalidadeBloqueada: reservado para o plano B (a funcionalidade depende de uma skill desligada; HTTP 409).
   | "stale_version"
   | "critico_nao_confirmado";
 
@@ -215,6 +223,7 @@ export type EventType =
   | "session.rotated" // EventSessionRotated (plano 91.3): a rotação aconteceu, a sessão nova (new_id) abriu e a antiga (old_id) foi encerrada.
   | "effort.updated" // EventEffortUpdated (plano 59B): o esforço mudou de estado ou de proposta (Data = Effort). EventEffortApproval: o esforço espera a decisão do dono (Data = Effort; o push do celular escuta este).
   | "effort.approval"
+  | "config_mudou"
   | "funcionario.alterado" // criado, editado ou mudou de estado
   | "funcionario.execucao_iniciada"
   | "funcionario.execucao_terminada"
@@ -224,6 +233,11 @@ export type EventType =
 export type PRState = "aberto" | "mergeado" | "fechado";
 
 export type ChecksState = "ok" | "falhando" | "pendente" | "nenhum";
+
+export type PreviaEstado =
+  | "indisponivel" // o repositório não declara [run] no .podium/worktree.toml (ou ele é inválido: ver erro)
+  | "parada" // declarada, não está rodando
+  | "rodando";
 
 /** Session é uma sessão de agente (orquestradora, executora ou normal). */
 export interface Session {
@@ -312,6 +326,8 @@ export interface GitPR {
   checks: GitChecks;
   /** HeadSHA (plano 58) é o commit da ponta do PR; a integradora o compara com o sha da última revisão. Vazio se desconhecido. */
   head_sha?: string;
+  /** MergeSHA (planos 178 e 184) é o commit de merge no remoto, só em PR mergeado; o deploy confere o checkout contra ele. Vazio se desconhecido. */
+  merge_sha?: string;
 }
 
 /** GitChecks resume os checks do PR. */
@@ -744,6 +760,10 @@ export interface SearchHit {
   orchestrator: boolean;
   ended_at: string | null;
   snippet: string;
+  /** Só no scope=conteudo (plano 147): quem falou ("dono" | "agente"), a posição da mensagem na conversa (1, 2, ...) e o uuid dela no jsonl. */
+  role?: string;
+  msg_ord?: number;
+  msg_id?: string;
 }
 
 /** SearchList é a resposta de GET /v1/search. */
@@ -859,6 +879,19 @@ export interface AwakeDisplayRequest {
   ligado: boolean;
 }
 
+/** PreviaApp é a prévia do app do worktree de uma sessão ("Rodar", plano 180): o comando do [run] do .podium/worktree.toml roda no worktree, numa porta livre, só em 127.0.0.1. URL só existe com estado "rodando". */
+export interface PreviaApp {
+  estado: PreviaEstado;
+  comando: string; // o [run].comando; vazio quando indisponível
+  url: string;
+  porta: number;
+  desde: string; // RFC 3339 UTC de quando subiu; vazio se não está rodando
+  /** Log é o fim da saída do processo: ao vivo enquanto roda e, se ele caiu sozinho, o que explica a queda. */
+  log: string;
+  /** Erro: o [run] está inválido (estado indisponivel) ou o processo caiu sozinho ("" nos demais). */
+  erro: string;
+}
+
 /** SetupAction é o que a pessoa faz para resolver um item. */
 export interface SetupAction {
   tipo: "url" | "comando" | "aba";
@@ -875,6 +908,8 @@ export interface SetupItem {
   mensagem: string;
   detalhe?: string; // caminho resolvido e versão, quando há
   acao?: SetupAction;
+  /** Sugestoes (item "conta"): contas já logadas neste Mac e ainda não cadastradas; o app oferece "usar esta conta". */
+  sugestoes?: AccountSuggestion[];
 }
 
 /** SetupReport é a resposta de GET /v1/setup. EssencialOK = todo item essencial está ok. */
@@ -1030,6 +1065,8 @@ export interface ReportRequest {
   commit: string;
   testes: string;
   concluida: boolean;
+  /** PreferirCompact (plano 133, opcional): a sessão está em depuração longa; ao passar do teto de contexto o daemon manda /compact em vez de rotacionar. Cada relato substitui o anterior (sem o campo = desligado). */
+  preferir_compact?: boolean;
 }
 
 /** ChildEventList é a resposta de GET /v1/sessions/{id}/child-events: os eventos e o cursor (id do último). */
@@ -1544,6 +1581,191 @@ export interface EsforcoHoldRequest {
   held: boolean;
 }
 
+/** SubagenteFerramenta (plano 151) é uma ferramenta que o subagente chamou: nome e resumo curto, nunca conteúdo de arquivo. */
+export interface SubagenteFerramenta {
+  name: string;
+  resumo?: string;
+  ordem: number;
+  falhou?: boolean;
+}
+
+/** Subagente (plano 151) é a resposta de GET /v1/sessions/{id}/subagentes/{tool_use_id}: o que o subagente do Claude fez, lido do jsonl próprio dele (<sessão>/subagents/agent-<id>.jsonl). Só leitura, segredos mascarados. O custo já está dentro do cost_usd da sessão-mãe (o coletor soma o jsonl do subagente na mesma sessão): é parte, não extra. */
+export interface Subagente {
+  tool_use_id: string;
+  agent_id: string;
+  tipo?: string;
+  descricao?: string;
+  modelo?: string;
+  terminou: boolean;
+  ferramentas: SubagenteFerramenta[];
+  resposta?: string;
+  resposta_cortada?: boolean;
+  tokens_in: number;
+  tokens_out: number;
+  cache_read: number;
+  cache_write: number;
+  cost_usd: number;
+  parte_do_custo_da_sessao: boolean;
+}
+
+/** DiffLinha é uma linha de um hunk. T: "+" adicionada, "-" removida, " " contexto, "@" cabeçalho do hunk (@@ ... @@). A e B são os números da linha no arquivo antigo e no novo (0 quando não se aplica). */
+export interface DiffLinha {
+  t: string;
+  texto: string;
+  a: number;
+  b: number;
+}
+
+/** DiffArquivo é um arquivo do diff da sessão (plano 146). Linhas só vem em GET .../git/diff?arquivo=...; a lista geral traz só o resumo, para o celular paginar por arquivo. Omitido não-vazio = conteúdo não enviado: "segredo" (deny-list), "grande" (acima do teto por arquivo) ou "limite" (passou do teto total do diff). */
+export interface DiffArquivo {
+  caminho: string;
+  antigo?: string; // caminho anterior, em renomeação
+  status: string; // modificado | novo | removido | renomeado
+  binario: boolean;
+  omitido?: string;
+  adicoes: number;
+  remocoes: number;
+  linhas?: DiffLinha[];
+}
+
+/** DiffSessao é a resposta de GET /v1/sessions/{id}/git/diff (só leitura): mudanças da pasta da sessão contra a base (merge-base com origin/main), commitadas ou não. Truncado = havia mais arquivos que o teto e o resto foi cortado. */
+export interface DiffSessao {
+  base: string;
+  arquivos: DiffArquivo[];
+  total: number; // arquivos no diff, inclusive os cortados
+  truncado: boolean;
+  nao_rastreados: number; // arquivos novos ainda fora do git (não entram no diff)
+}
+
+/** FeedItem é uma linha do feed "o que aconteceu" (plano 158). Tipo: sessao_concluida | sessao_encerrada | sessao_rotacionada | pr | execucao | fila. Link é o destino no app: "sessao/<id>", "fila" ou "funcionario/<id>". */
+export interface FeedItem {
+  tipo: string;
+  id: string;
+  titulo: string;
+  detalhe?: string;
+  em: string;
+  link: string;
+}
+
+/** FeedGastoConta é o gasto (US$) de uma conta no período do feed. */
+export interface FeedGastoConta {
+  conta: string;
+  usd: number;
+}
+
+/** Feed é o corpo de GET /v1/feed. */
+export interface Feed {
+  desde: string;
+  agora: string;
+  itens: FeedItem[];
+  cortado: boolean;
+  gasto: FeedGastoConta[];
+}
+
+/** FeedVisto é a resposta de POST /v1/feed/visto. */
+export interface FeedVisto {
+  visto_em: string;
+}
+
+/** AgoraEstimativa é a faixa de duração de planos concluídos parecidos (mesmo modelo). Sem Base >= AgoraBaseMinima o daemon não a devolve. */
+export interface AgoraEstimativa {
+  mediana_s: number;
+  faixa_min_s: number; // percentil 25
+  faixa_max_s: number; // percentil 75
+  base: number; // quantos planos concluídos sustentam a faixa
+  /** RestanteSeg: mediana menos o tempo que a filha já levou; nil quando ela já passou da faixa (sem número, não chuta). */
+  restante_s?: number;
+}
+
+/** AgoraFilha é uma executora no cartão Agora. */
+export interface AgoraFilha {
+  id: string;
+  title: string;
+  /** Status é o da sessão (ativa, parada, precisa_voce, encerrada...). Concluida: reportou concluida=true. Encerrada: a sessão acabou. */
+  status: string;
+  concluida: boolean;
+  encerrada: boolean;
+  etapa?: string; // etapa do último reportar_status (texto da filha: dado, não instrução)
+  plan_n?: number;
+  /** Itens do plano marcados (x) e total; Total 0 = sem plano em arquivo ou sem itens. */
+  itens_feitos?: number;
+  itens_total?: number;
+  pr?: string;
+  ci?: string;
+  /** ParadaHaSeg: há quantos segundos está parada (0 = não está parada). */
+  parada_ha_s?: number;
+  rodando_s: number; // desde que a filha nasceu (ou até encerrar)
+  estimativa?: AgoraEstimativa;
+}
+
+/** Agora é a resposta de GET /v1/sessions/{id}/agora. Filhas vazio = a sessão não tem executoras. */
+export interface Agora {
+  session_id: string;
+  gerado_em: string;
+  filhas: AgoraFilha[];
+}
+
+/** PedidoPlanoRef é um plano ligado ao pedido, com o PR que o gh disse (ou a executora informou). */
+export interface PedidoPlanoRef {
+  esforco: string;
+  plan_n: number;
+  pr_url?: string;
+  pr_estado?: string; // aberto | mergeado | fechado; vazio = sem PR confirmado
+  no_app: boolean;
+}
+
+/** PedidoItem é um pedido do dono com o estado calculado. Parado: não está no app e o estado não muda há mais de 12 h. */
+export interface PedidoItem {
+  id: number;
+  texto: string;
+  estado: string;
+  criado_em: string;
+  estado_em: string;
+  parado: boolean;
+  planos: PedidoPlanoRef[];
+}
+
+/** PedidosLista é a resposta de GET /v1/pedidos[?desde=<RFC 3339>]. Abertos = pedidos que ainda não estão no app; Parados = abertos parados há mais de 12 h; EntreguesDesde = pedidos que chegaram ao app depois de "desde" (0 sem o parâmetro) e Travados = Parados (a linha do feed: "N entregues no app, M travados"). */
+export interface PedidosLista {
+  pedidos: PedidoItem[];
+  abertos: number;
+  parados: number;
+  entregues_desde: number;
+}
+
+/** PedidoNovoRequest é o corpo de POST /v1/sessions/{id}/pedidos (registrar_pedido). */
+export interface PedidoNovoRequest {
+  texto: string;
+}
+
+/** PedidoNovoResponse devolve o id do pedido; Duplicado=true quando o mesmo texto já estava aberto (nada novo foi criado). */
+export interface PedidoNovoResponse {
+  id: number;
+  duplicado: boolean;
+  estado: string;
+}
+
+/** PedidoVincularRequest é o corpo de POST /v1/sessions/{id}/pedidos/vincular (criar_plano): liga os pedidos ao plano. Pedidos vazio não é erro: a resposta traz o Aviso. */
+export interface PedidoVincularRequest {
+  pedidos: number[];
+  esforco: string;
+  plano_n: number;
+}
+
+/** PedidoVincularResponse: Aviso (texto para a orquestradora; vazio = nada a avisar) e quantos vínculos foram feitos. */
+export interface PedidoVincularResponse {
+  vinculados: number;
+  aviso?: string;
+}
+
+/** AwakeRepouso é o estado do repouso automático (plano 217; GET /v1/awake/repouso): Ligado é o ajuste "sistema.repouso_automatico", Rodando é o caffeinate vivo agora, Ativas quantas sessões (e funcionários) o seguram e Erro o último problema ao subir o processo ("" quando não há). */
+export interface AwakeRepouso {
+  ligado: boolean;
+  rodando: boolean;
+  ativas: number;
+  erro: string;
+}
+
 /** ChatEvent é um evento normalizado de uma sessão em modo chat. Seq cresce de 1 em 1 por sessão e vale entre reconexões enquanto o daemon não reinicia (o anel em memória guarda os últimos ~2.000 eventos ou 4 MB). Só o campo do Kind existe. */
 export interface ChatEvent {
   seq: number;
@@ -1761,6 +1983,25 @@ export interface ChatHistory {
   before?: string;
 }
 
+/** SessionAnterior é uma sessão que a atual continua (plano 199, GET /v1/sessions/{id}/anteriores): o elo "de → para" da troca. Só leitura, para o app mostrar o histórico acima do chat com um divisor; nada disto vai ao agente. */
+export interface SessionAnterior {
+  id: string;
+  title: string;
+  /** ParaID/ParaTitle: a sessão que a substituiu (a próxima da cadeia, ou a própria sessão consultada). */
+  para_id: string;
+  para_title: string;
+  /** TrocouEm é o instante da troca (RFC 3339 UTC; o app mostra em America/Sao_Paulo). Motivo: ver TrocaContexto/TrocaRenovada. */
+  trocou_em: string;
+  motivo: string;
+  /** Disponivel: o histórico estruturado da anterior ainda pode ser lido (sessão e transcrição existem). false = o app avisa "histórico indisponível" e segue. */
+  disponivel: boolean;
+}
+
+/** SessionAnteriores é a resposta de GET /v1/sessions/{id}/anteriores: a cadeia de sessões que a atual continua, da MAIS ANTIGA para a mais próxima (a imediatamente anterior é a última). Vazia (items: []) quando a sessão não continua nenhuma. */
+export interface SessionAnteriores {
+  items: SessionAnterior[];
+}
+
 /** Conector é um item de GET /v1/sessions/{id}/connectors. Nunca leva URL, comando, env nem header do servidor. */
 export interface Conector {
   id: string;
@@ -1794,6 +2035,241 @@ export interface Skill {
   origem: "usuario" | "projeto" | "plugin";
 }
 
+/** ConfigMudouData é o Data de EventConfigMudou. */
+export interface ConfigMudouData {
+  versao: number;
+  chaves: string[];
+}
+
+/** ConfigOpcao é uma opção de um ajuste do tipo escolha ou lista, com a explicação curta que a tela mostra. */
+export interface ConfigOpcao {
+  id: string;
+  rotulo: string;
+  explicacao: string;
+}
+
+/** ConfigItem é um ajuste do catálogo (desenho das Configurações). Os quatro textos são obrigatórios e escritos em linguagem comum. */
+export interface ConfigItem {
+  chave: string; // "sessoes.teto_contexto"
+  secao: string; // seção da tela
+  grupo: string; // subtítulo dentro da seção
+  tipo: string;
+  /** Padrao é o valor do catálogo (o que vale sem nenhuma alteração). */
+  padrao: unknown;
+  min?: number; // inteiro, decimal e duração
+  max?: number;
+  opcoes?: ConfigOpcao[]; // escolha e lista
+  unidade?: string;
+  escopos: string[]; // "instalacao" e/ou "projeto"
+  nivel: string; // "basico" | "avancado" (avançado some no modo simples)
+  aplica: string;
+  /** Requer são ids de funcionalidade/skill de que o ajuste depende (vazio = sempre disponível). */
+  requer: string[];
+  /** Caminho: o valor é um caminho desta máquina (só sai no export com "Incluir caminhos desta máquina"). */
+  caminho?: boolean;
+  rotulo: string;
+  explicacao: string;
+  efeito: string;
+  custo: string;
+  /** Ambiente é a variável de ambiente que, quando definida no serviço, trava o ajuste (origem "ambiente"). Vazio = sem variável. */
+  ambiente?: string;
+}
+
+/** ConfigSecao é uma seção da tela de Configurações. */
+export interface ConfigSecao {
+  id: string;
+  rotulo: string;
+  explicacao: string;
+}
+
+/** ConfigPredefinicao é uma predefinição embutida (plano C): um conjunto de valores que a pessoa aplica de uma vez. */
+export interface ConfigPredefinicao {
+  id: string;
+  nome: string;
+  explicacao: string;
+  valores: Record<string, unknown>;
+}
+
+/** Funcionalidade (plano B) é algo que o Podium faz sozinho e que depende de skills e ajustes; ok=false traz o motivo e a ação que resolve. */
+export interface Funcionalidade {
+  id: string;
+  rotulo: string;
+  ok: boolean;
+  motivo?: string;
+  acao?: FuncionalidadeAcao;
+}
+
+/** FuncionalidadeAcao é o botão que resolve o bloqueio de uma funcionalidade (ex.: tipo "ligar_skill"). */
+export interface FuncionalidadeAcao {
+  tipo: string;
+  skill?: string;
+  rotulo: string;
+}
+
+/** SkillPodium (plano B) é uma skill embutida do Podium: pacote versionado, visível e ligável. */
+export interface SkillPodium {
+  id: string;
+  nome: string;
+  descricao: string;
+  versao: number;
+  ligada: boolean;
+  obrigatoria: boolean;
+  personalizada: boolean;
+  versao_mudou: boolean;
+  requer: string[];
+  faltando: string[];
+  habilita: string[];
+  papeis: string[];
+}
+
+/** ConfigCatalogo é a resposta de GET /v1/config/catalogo. Só muda com a versão do daemon (ETag). */
+export interface ConfigCatalogo {
+  secoes: ConfigSecao[];
+  itens: ConfigItem[];
+  funcionalidades: Funcionalidade[];
+  predefinicoes: ConfigPredefinicao[];
+}
+
+/** ConfigValor é o valor efetivo de uma chave e de onde ele veio. */
+export interface ConfigValor {
+  valor: unknown;
+  origem: string;
+}
+
+/** ConfigValores é a resposta de GET /v1/config: a versão (otimista, de toda a instalação), o valor efetivo de cada chave do catálogo que vale no escopo pedido e as chaves travadas por variável de ambiente. */
+export interface ConfigValores {
+  versao: number;
+  valores: Record<string, ConfigValor>;
+  ambiente: string[];
+  projeto?: string;
+}
+
+/** ConfigPatchRequest é o corpo de PATCH /v1/config e de POST /v1/config/simular. Valores: null volta a chave ao padrão. Projeto vazio = escopo da instalação. */
+export interface ConfigPatchRequest {
+  versao: number;
+  projeto?: string;
+  valores: Record<string, unknown>;
+}
+
+/** ConfigSessaoAfetada é uma sessão viva que o ajuste toca (preenchido pelo plano D; hoje a lista vem vazia). */
+export interface ConfigSessaoAfetada {
+  id: string;
+  titulo: string;
+  efeito: string;
+  aplicavel: string;
+}
+
+/** ConfigImpacto é o que a gravação muda para as sessões vivas e para as funcionalidades (comum a PATCH, simular, skills e import). */
+export interface ConfigImpacto {
+  sessoes: ConfigSessaoAfetada[];
+  funcionalidades: Funcionalidade[];
+  avisos: string[];
+}
+
+/** ConfigPatchResponse é a resposta de PATCH /v1/config e de desfazer. */
+export interface ConfigPatchResponse {
+  versao: number;
+  valores: Record<string, ConfigValor>;
+  impacto: ConfigImpacto;
+  lote?: string; // vazio quando nada mudou (nenhum lote gravado)
+}
+
+/** ConfigErros é o corpo do 400 de PATCH/simular/import: nada foi gravado. Error segue o envelope de erro de sempre. */
+export interface ConfigErros {
+  error: ErrorBody;
+  erros: Record<string, string>;
+}
+
+/** ConfigConflito é o corpo do 409 versao_desatualizada: os valores atuais para o app recarregar. */
+export interface ConfigConflito {
+  error: ErrorBody;
+  versao: number;
+  valores: Record<string, ConfigValor>;
+}
+
+/** ConfigDiferenca é uma mudança chave a chave, com o rótulo do catálogo (antes e depois nulos = padrão). */
+export interface ConfigDiferenca {
+  chave: string;
+  rotulo: string;
+  escopo: string;
+  antes: unknown;
+  depois: unknown;
+}
+
+/** ConfigSimulacao é a resposta de POST /v1/config/simular: o que mudaria, sem gravar. */
+export interface ConfigSimulacao {
+  diferencas: ConfigDiferenca[];
+  impacto: ConfigImpacto;
+  erros: Record<string, string>;
+}
+
+/** ConfigMudanca é uma chave dentro de um lote do histórico. */
+export interface ConfigMudanca {
+  chave: string;
+  rotulo: string;
+  escopo: string;
+  antes: unknown;
+  depois: unknown;
+}
+
+/** ConfigLote é um lote do histórico (um PATCH, um import ou uma predefinição); desfazer age sobre o lote inteiro. */
+export interface ConfigLote {
+  lote: string;
+  em: string;
+  origem: string;
+  mudancas: ConfigMudanca[];
+  desfazivel: boolean;
+}
+
+/** ConfigHistorico é a resposta de GET /v1/config/historico (do mais novo ao mais velho). */
+export interface ConfigHistorico {
+  lotes: ConfigLote[];
+}
+
+/** ConfigPredefinicaoUsuario é uma predefinição da pessoa dentro do arquivo de export. */
+export interface ConfigPredefinicaoUsuario {
+  id: string;
+  nome: string;
+  valores: Record<string, unknown>;
+}
+
+/** ConfigArquivo é o formato do export/import (podium-config.json; desenho das Configurações). Nunca leva segredo, token, dispositivo, perfis/contas, histórico nem estado de sessão. Versao e Associacoes só valem no corpo do import. */
+export interface ConfigArquivo {
+  formato: string; // "podium-config"
+  versao_formato: number;
+  podium: string;
+  exportado_em: string;
+  predefinicao_base: string;
+  instalacao: Record<string, unknown>;
+  projetos: Record<string, Record<string, unknown>>;
+  skills: Record<string, boolean>;
+  predefinicoes_usuario: ConfigPredefinicaoUsuario[];
+  /** Omitidos lista as chaves que NÃO saíram e por quê (ex.: o valor parecia conter uma senha). */
+  omitidos?: string[];
+  /** Versao: só no import "aplicar": a versão atual da configuração (a mesma do PATCH). */
+  versao?: number;
+  /** Associacoes: só no import: nome do projeto no arquivo → raiz do repositório nesta máquina ("" descarta o projeto). */
+  associacoes?: Record<string, string>;
+}
+
+/** ConfigIgnorado é o que o import não aplicou (e por quê): chave desconhecida, projeto sem pasta, perfil que não existe. */
+export interface ConfigIgnorado {
+  chave: string;
+  motivo: string;
+}
+
+/** ConfigImportResultado é a resposta de POST /v1/config/import (simular e aplicar). Invalidos não vazio bloqueia o import inteiro. */
+export interface ConfigImportResultado {
+  versao: number;
+  aplicado: boolean;
+  lote?: string;
+  diferencas: ConfigDiferenca[];
+  ignorados: ConfigIgnorado[];
+  invalidos: Record<string, string>;
+  avisos: string[];
+  impacto: ConfigImpacto;
+}
+
 /** FuncionarioErro é o corpo de erro das rotas /v1/funcionarios*. Desde só vem em `rodando` (RFC 3339 UTC). */
 export interface FuncionarioErro {
   erro: string;
@@ -1823,6 +2299,8 @@ export interface Funcionario {
   teto_execucao_usd: number;
   teto_dia_usd: number;
   teto_mes_usd: number;
+  avatar?: string; // id da galeria do app (até 32, [a-z0-9-])
+  cor?: string; // token da paleta (até 32, [a-z0-9-])
   aviso: "sempre" | "so_alerta" | "nunca"; // sempre | so_alerta | nunca
   conversa_inatividade_s: number;
   estado: FuncionarioEstado;
@@ -1862,6 +2340,8 @@ export interface FuncionarioEntrada {
   teto_mes_usd?: number;
   aviso?: "sempre" | "so_alerta" | "nunca";
   conversa_inatividade_s?: number;
+  avatar?: string; // até 32, [a-z0-9-]; "" limpa
+  cor?: string; // até 32, [a-z0-9-]; "" limpa
 }
 
 /** FuncionarioEstadoRequest é o corpo de POST /v1/funcionarios/{id}/estado (ativo, pausado ou aposentado; aposentar é definitivo). */
@@ -1946,6 +2426,197 @@ export interface FuncionarioEvento {
   funcionario_id: string;
   execucao_id?: string;
   estado: string;
+}
+
+/** FuncionarioVersaoItem é uma linha de GET /v1/funcionarios/{id}/versoes (plano 157). Resumo = campos que mudaram desde a versão anterior. */
+export interface FuncionarioVersaoItem {
+  numero: number;
+  criado_em: string;
+  origem: string; // base | edicao | restaurar:N
+  resumo: string;
+}
+
+/** FuncionarioVersoes é a resposta de GET /v1/funcionarios/{id}/versoes (da mais nova à mais antiga). */
+export interface FuncionarioVersoes {
+  versoes: FuncionarioVersaoItem[];
+}
+
+/** FuncionarioVersao é a resposta de GET /v1/funcionarios/{id}/versoes/{n}: o snapshot da configuração (sem segredo; texto com segredo vem mascarado). */
+export interface FuncionarioVersao {
+  numero: number;
+  criado_em: string;
+  origem: string;
+  config: FuncionarioConfig;
+}
+
+/** FuncionarioConfig é a configuração do funcionário guardada numa versão. */
+export interface FuncionarioConfig {
+  nome: string;
+  papel: string;
+  instrucoes: string;
+  comando_coleta: string;
+  modelo: string;
+  esforco: string;
+  conta: string;
+  pasta: string;
+  perfil_leitura: string;
+  pastas_leitura: string[];
+  agenda_cron: string;
+  fuso: string;
+  politica_perdida: string;
+  janela_recuperacao_s: number;
+  prazo_s: number;
+  teto_execucao_usd: number;
+  teto_dia_usd: number;
+  teto_mes_usd: number;
+  aviso: string;
+  avatar: string;
+  cor: string;
+}
+
+/** GatilhoConfig é o gatilho de um funcionário. Token só vem preenchido na resposta que cria ou rotaciona (uma vez; o banco guarda só o hash). */
+export interface GatilhoConfig {
+  ativo: boolean;
+  eventos: string[];
+  limite_hora: number;
+  criado_em?: string;
+  rotacionado_em?: string;
+  token?: string;
+  caminho?: string; // /v1/funcionarios/{id}/gatilho/{token}, só junto do token
+}
+
+/** GatilhoPedido configura o gatilho (PUT /v1/funcionarios/{id}/gatilho). Rotacionar gera token novo (o anterior morre na hora); sem gatilho ainda, o primeiro PUT sempre gera o token. */
+export interface GatilhoPedido {
+  eventos?: string[];
+  limite_hora?: number;
+  rotacionar?: boolean;
+}
+
+/** GatilhoDisparo é o corpo do POST /v1/funcionarios/{id}/gatilho/{token}. */
+export interface GatilhoDisparo {
+  evento: string;
+  payload: unknown;
+}
+
+/** GatilhoResposta é o 202 do disparo. Repetida=true: a Idempotency-Key já tinha sido usada e nada novo rodou. */
+export interface GatilhoResposta {
+  execucao_id: string;
+  estado: string;
+  repetida: boolean;
+}
+
+/** Encadeamento: "quando Origem entregar, rodar Destino". */
+export interface Encadeamento {
+  origem_id: string;
+  destino_id: string;
+  criado_em: string;
+}
+
+/** FuncionarioAprovacao é um pedido de aprovação. `execucao_id` só vem quando há execução ligada; `decidido_em` só depois da decisão. */
+export interface FuncionarioAprovacao {
+  id: string;
+  tipo: "estimativa_teto" | "retomar_pausa";
+  funcionario_id: string;
+  funcionario_nome: string;
+  execucao_id?: string;
+  motivo: string;
+  estado: "pendente" | "aprovado" | "recusado" | "expirado";
+  estimativa_usd: number;
+  teto_usd: number;
+  criado_em: string;
+  expira_em: string;
+  decidido_em?: string;
+}
+
+/** FuncionarioInboxItem é uma linha da inbox. `aprovacao` só vem no tipo "aprovacao". */
+export interface FuncionarioInboxItem {
+  tipo: "aprovacao" | "pausa" | "alerta" | "falha";
+  funcionario_id: string;
+  funcionario_nome: string;
+  execucao_id?: string;
+  texto: string;
+  quando?: string;
+  aprovacao?: FuncionarioAprovacao;
+}
+
+/** FuncionarioInbox é a resposta de GET /v1/funcionarios/inbox: pedidos pendentes primeiro, depois pausas, depois alertas e falhas dos últimos 7 dias. `pendentes` conta só os pedidos (o selo do app). */
+export interface FuncionarioInbox {
+  itens: FuncionarioInboxItem[];
+  pendentes: number;
+}
+
+/** FuncionarioDecidirRequest é o corpo de POST /v1/funcionarios/aprovacoes/{id}/decidir. */
+export interface FuncionarioDecidirRequest {
+  decisao: "aprovar" | "recusar"; // aprovar | recusar
+}
+
+/** FuncionarioDecisao é a resposta de decidir. Decidir de novo no mesmo sentido é idempotente (200, `repetido` = true, nada novo acontece); no sentido oposto é 409 ja_decidido. `execucao` vem quando o pedido tem execução (rodando se aprovado, cancelada se recusado). */
+export interface FuncionarioDecisao {
+  aprovacao: FuncionarioAprovacao;
+  execucao?: FuncionarioExecucao;
+  repetido: boolean;
+}
+
+/** FuncionarioMetricaDia é um dia da série de um agente. Dia vem como AAAA-MM-DD (São Paulo). PorEstado conta as execuções do dia por estado (`{}` quando não houve nenhuma); Total é a soma dessa contagem; CustoUSD soma o custo das execuções do dia. */
+export interface FuncionarioMetricaDia {
+  dia: string;
+  custo_usd: number;
+  total: number;
+  por_estado: Record<string, number>;
+}
+
+/** FuncionarioMetrica é o resumo de um agente na janela. TaxaSucesso = (entregue + sem_novidade) ÷ execuções que rodaram (0 a 1; 0 sem nenhuma). Durações em segundos, só das execuções com início e fim. UltimaEntregaEm (RFC 3339 UTC) é a última execução `entregue` de todo o histórico, não só da janela; vazio sem nenhuma. */
+export interface FuncionarioMetrica {
+  funcionario_id: string;
+  execucoes: number;
+  custo_usd: number;
+  taxa_sucesso: number;
+  duracao_mediana_s: number;
+  duracao_p95_s: number;
+  ultima_entrega_em?: string;
+  serie: FuncionarioMetricaDia[];
+}
+
+/** FuncionariosMetricas é a resposta de GET /v1/funcionarios/metricas?dias=14 (1 a 365, padrão 14): todos os agentes, por nome, cada um com a série completa (dias sem execução vêm zerados). De e Ate são o primeiro e o último dia da janela (AAAA-MM-DD, São Paulo). */
+export interface FuncionariosMetricas {
+  dias: number;
+  de: string;
+  ate: string;
+  funcionarios: FuncionarioMetrica[];
+}
+
+/** FuncionarioPasso é um passo de uma execução. `resumo` é curto e mascarado (a busca, a URL sem query, o caminho ou o padrão), nunca o conteúdo bruto da ferramenta. `custo_usd` é estimativa por tokens do turno do modelo, rateada entre as chamadas do turno; a soma dos passos nunca passa do `custo_usd` da execução. `erro` vazio = a ferramenta voltou sem erro; "negada por permissão: …" = o perfil recusou; "execução encerrada antes do retorno da ferramenta" = cancelada, prazo ou reinício no meio da chamada. */
+export interface FuncionarioPasso {
+  ordem: number; // a partir de 1
+  tipo: string; // ferramenta | aviso
+  nome: string;
+  resumo?: string;
+  iniciou_em: string; // RFC 3339 UTC, com fração de segundo
+  duracao_ms: number;
+  custo_usd: number;
+  erro?: string;
+}
+
+/** FuncionarioPassos é a resposta de GET /v1/funcionarios/execucoes/{eid}/passos: em ordem; execução sem passos (script, analista) devolve `[]`. */
+export interface FuncionarioPassos {
+  passos: FuncionarioPasso[];
+}
+
+/** PerguntaLateralRequest é o corpo de POST /v1/sessions/{id}/ask (plano 153): uma pergunta numa cópia efêmera da conversa, que não entra no contexto da sessão. Model: "haiku" (padrão) ou "sonnet". MaxUSD: teto de gasto da pergunta (0 = padrão do daemon, nunca acima do teto configurado). Estimar: true só devolve a estimativa, sem rodar nada. */
+export interface PerguntaLateralRequest {
+  pergunta: string;
+  model?: string;
+  max_usd?: number;
+  estimar?: boolean;
+}
+
+/** PerguntaLateralResponse é a resposta de POST /v1/sessions/{id}/ask. Resposta e CustoUSD vêm vazios com Estimar. EstimativaUSD é o custo de cache frio (contexto inteiro regravado) no modelo da pergunta; CustoUSD é o gasto real, registrado à parte (evento pergunta_lateral da origem), nunca somado ao custo da conversa. */
+export interface PerguntaLateralResponse {
+  resposta: string;
+  model: string;
+  estimativa_usd: number;
+  custo_usd: number;
+  teto_usd: number;
 }
 
 /** PedidoSalvo (plano 111) é um atalho de texto do compositor: "/atalho" abre a lista e insere o Texto. Variáveis no texto: {pr}, {plano}, {estado}. */

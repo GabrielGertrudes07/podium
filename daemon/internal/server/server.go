@@ -54,6 +54,10 @@ type Options struct {
 	OnReport func(ctx context.Context, id string, r api.ReportRequest)
 	// Mapa (plano 91.8): o mapa de sobreposição de arquivos. nil = git/gh de verdade.
 	Mapa *mapa.Mapa
+	// Contas e ContaLivre (plano 259): a conta da executora/decisora é a da mãe, salvo se ela está no limite (session.EscolherContaFilha).
+	// nil em qualquer um = sempre a da mãe.
+	Contas     session.ContasLidas
+	ContaLivre session.ContaLivre
 	// Saude (plano 28) monta GET /v1/health (hooks e versão). nil = só status ok, hooks_ok true e versões vazias.
 	Saude func() api.Saude
 }
@@ -96,17 +100,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/input", s.input)
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", s.resume)
 	mux.HandleFunc("POST /v1/sessions/{id}/rename", s.rename)
-	mux.HandleFunc("POST /v1/sessions/{id}/fork", s.fork)        // plano 41
-	mux.HandleFunc("POST /v1/sessions/{id}/parent", s.trocarMae) // plano 91.4: trocar a orquestradora de uma executora (só token mestre)
-	mux.HandleFunc("POST /v1/sessions/{id}/move", s.move)        // plano 52
+	mux.HandleFunc("POST /v1/sessions/{id}/fork", s.fork)           // plano 41
+	mux.HandleFunc("POST /v1/sessions/{id}/ask", s.perguntaLateral) // plano 153
+	mux.HandleFunc("POST /v1/sessions/{id}/parent", s.trocarMae)    // plano 91.4: trocar a orquestradora de uma executora (só token mestre)
+	mux.HandleFunc("POST /v1/sessions/{id}/move", s.move)           // plano 52
 	mux.HandleFunc("POST /v1/sessions/{id}/worktree/remove", s.removeWorktree)
 	mux.HandleFunc("GET /v1/sessions/{id}/tree", s.tree)
+	mux.HandleFunc("GET /v1/sessions/{id}/agora", s.agora) // plano 177: cartão "Agora" (andamento das filhas, sem LLM)
+	mux.HandleFunc("GET /v1/sessions/{id}/git/diff", s.gitDiff)
 	mux.HandleFunc("POST /v1/sessions/{id}/orchestrator", s.setOrchestrator)
 	mux.HandleFunc("POST /v1/sessions/{id}/orchestrate", s.becomeOrchestrator)
 	mux.HandleFunc("GET /v1/sessions/{id}/output", s.output)
 	mux.HandleFunc("GET /v1/sessions/{id}/sibling", s.sibling)
-	mux.HandleFunc("POST /v1/sessions/{id}/report", s.report)           // plano 21: a executora avisa a mãe
-	mux.HandleFunc("GET /v1/sessions/{id}/child-events", s.childEvents) // plano 21: a mãe lê os avisos das filhas
+	mux.HandleFunc("GET /v1/sessions/{id}/subagentes/{tool_use_id}", s.subagente) // plano 151
+	mux.HandleFunc("POST /v1/sessions/{id}/report", s.report)                     // plano 21: a executora avisa a mãe
+	mux.HandleFunc("GET /v1/sessions/{id}/child-events", s.childEvents)           // plano 21: a mãe lê os avisos das filhas
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", s.stream)
 	s.mountArtifacts(mux) // plano 67d: GET /v1/sessions/{id}/artifacts/{aid}
 	s.mountChat(mux)      // plano 67a: modo chat (WS /chat, /messages, /interrupt, /mode, /conversation)
@@ -149,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 	} else {
 		guarded = api.RequireToken(s.opt.Token, mux)
 	}
+	guarded = api.PublicoGatilho(mux, guarded) // plano 156: só POST /v1/funcionarios/{id}/gatilho/{token} (o token do gatilho autentica)
 	if s.opt.Edge != nil {
 		return api.CORS(s.opt.AllowedOrigins, s.opt.Edge(mux, guarded))
 	}
@@ -195,6 +204,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		api.WriteError(w, http.StatusConflict, api.CodeConflict, "a sessão não está em modo chat")
 	case errors.Is(err, session.ErrNoTerminal):
 		api.WriteError(w, http.StatusConflict, api.CodeSessionChat, "a sessão está em modo chat: não tem terminal (use a aba Chat)")
+	case errors.Is(err, git.ErrNotRepo):
+		api.WriteError(w, http.StatusNotFound, api.CodeNotFound, "a pasta da sessão não é um repositório git")
 	case errors.Is(err, session.ErrNoWorktree):
 		api.WriteError(w, http.StatusNotFound, api.CodeNotFound, "a sessão não tem worktree")
 	case errors.Is(err, session.ErrNotFound):
@@ -297,9 +308,16 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx = session.ComWorktreeAuto(ctx) // plano 99: worktree automático por concorrência (o Manager decide)
 	}
+	var motivo string
 	// hash do corpo já decodificado: espaço em branco e ordem das chaves não geram conflito falso
 	canon, _ := json.Marshal(req)
 	sum := sha256.Sum256(canon)
+	// plano 259: a conta da filha depende da cota de agora, então é escolhida DEPOIS do hash (senão repetir a mesma Idempotency-Key
+	// com a cota mudada daria 409 por corpo diferente). A repetição devolve a sessão de antes, com a conta de antes.
+	if owner := orchestrator.ScopeFrom(ctx); owner != "" {
+		req.Account, motivo = s.contaDaFilha(ctx, req)
+		ctx = session.ComMotivoConta(ctx, motivo)
+	}
 	out, existed, err := s.m.Create(ctx, req, r.Header.Get("Idempotency-Key"), hex.EncodeToString(sum[:]))
 	if err != nil {
 		writeErr(w, err)
@@ -373,8 +391,18 @@ func (s *Server) scopeCreate(w http.ResponseWriter, r *http.Request, owner strin
 			req.Folder = canon // o que foi aprovado é o caminho canônico: é ele que vai ao disco
 		}
 	}
-	req.Account = mother.Account // a executora usa a conta da mãe, nunca outra
+	req.Account = mother.Account // a mãe é o ponto de partida; contaDaFilha só a troca (depois do hash) se ela está no limite
 	return true
+}
+
+// contaDaFilha é o plano 259: a conta da mãe (req.Account, posta por scopeCreate), salvo se ela está no limite ou perto e há outra
+// conta livre do mesmo provedor. Devolve também o porquê, que o Manager grava no evento de criação.
+func (s *Server) contaDaFilha(ctx context.Context, req api.CreateSessionRequest) (string, string) {
+	if s.opt.Contas == nil {
+		return req.Account, ""
+	}
+	conta, motivo := session.EscolherContaFilha(ctx, req.Account, req.Agent, s.opt.Contas(ctx), s.opt.ContaLivre)
+	return conta, motivo
 }
 
 // within diz se dir é base ou fica abaixo dela, depois de resolver links simbólicos nos dois lados
@@ -556,6 +584,35 @@ func (s *Server) removeWorktree(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
+// arquivoInvalido barra opção (-), NUL, caminho absoluto, pathspec mágico (prefixo ":") e ".." como componente
+// (também com barra invertida). O git ainda recebe o caminho depois de "--" e com --literal-pathspecs.
+func arquivoInvalido(arq string) bool {
+	if strings.HasPrefix(arq, "-") || strings.HasPrefix(arq, ":") || strings.Contains(arq, "\x00") || filepath.IsAbs(arq) {
+		return true
+	}
+	for _, c := range strings.Split(strings.ReplaceAll(arq, "\\", "/"), "/") {
+		if c == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// gitDiff é GET /v1/sessions/{id}/git/diff[?arquivo=caminho]: só leitura; sem arquivo devolve o resumo por arquivo.
+func (s *Server) gitDiff(w http.ResponseWriter, r *http.Request) {
+	arq := r.URL.Query().Get("arquivo")
+	if arquivoInvalido(arq) {
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "arquivo inválido")
+		return
+	}
+	out, err := s.m.DiffGit(r.Context(), r.PathValue("id"), arq)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("cascade"); v != "" {
 		b, err := strconv.ParseBool(v)
@@ -637,6 +694,30 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusCreated, out)
 }
 
+// perguntaLateral (plano 153): responde numa cópia efêmera da conversa, sem entrar no contexto da sessão.
+// Só o token mestre (plano 159): o Guard já nega o de escopo (cai no default) e aqui é a segunda trava, como no /fork e no /parent.
+func (s *Server) perguntaLateral(w http.ResponseWriter, r *http.Request) {
+	if orchestrator.ScopeFrom(r.Context()) != "" {
+		api.WriteError(w, http.StatusForbidden, api.CodeForbidden, "só o token mestre faz pergunta lateral")
+		return
+	}
+	var req api.PerguntaLateralRequest
+	if !decodeBody(w, r, &req, false) {
+		return
+	}
+	out, err := s.m.PerguntaLateral(r.Context(), r.PathValue("id"), req)
+	var le *session.LateralError
+	if errors.As(err, &le) {
+		api.WriteError(w, http.StatusUnprocessableEntity, api.CodeInvalidRequest, le.Msg)
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
 // trocarMae move a executora viva para outra orquestradora (só o token mestre; o Guard já recusa o de escopo, e aqui é a segunda trava).
 func (s *Server) trocarMae(w http.ResponseWriter, r *http.Request) {
 	if orchestrator.ScopeFrom(r.Context()) != "" {
@@ -668,8 +749,37 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
+// agora devolve o cartão "Agora" da sessão {id} (plano 177). Token de sessão só lê a própria.
+func (s *Server) agora(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if owner := orchestrator.ScopeFrom(r.Context()); owner != "" && owner != id {
+		api.WriteError(w, http.StatusForbidden, api.CodeForbidden, "só a própria sessão lê o próprio andamento")
+		return
+	}
+	out, err := s.m.Agora(r.Context(), id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 	out, err := s.m.Tree(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// subagente (plano 151): ferramentas, resposta e uso do subagente de um Task da sessão. Só leitura.
+func (s *Server) subagente(w http.ResponseWriter, r *http.Request) {
+	out, err := s.m.Subagente(r.Context(), r.PathValue("id"), r.PathValue("tool_use_id"))
+	if errors.Is(err, session.ErrSubagenteNaoEncontrado) {
+		api.WriteError(w, http.StatusNotFound, api.CodeNotFound, "subagente sem transcrição")
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

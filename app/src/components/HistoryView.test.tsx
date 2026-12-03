@@ -53,7 +53,7 @@ describe("HistoryView", () => {
   it("mostra título, conta, hora de São Paulo, custo e resumo", async () => {
     montar({ listHistory: vi.fn().mockResolvedValue(lista([item()])) });
     expect(await screen.findByText("Câmeras do galpão")).toBeInTheDocument();
-    expect(screen.getByText(/claude-opus-5-5 · conta principal/)).toBeInTheDocument();
+    expect(screen.getByText(/Opus 5.5 · conta principal/)).toBeInTheDocument();
     expect(screen.getByText(/28\/11 14:32/)).toBeInTheDocument();
     expect(screen.getByText("Ajustou o stream das câmeras.")).toBeInTheDocument();
   });

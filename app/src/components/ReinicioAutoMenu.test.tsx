@@ -3,7 +3,6 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ReinicioAutoMenu } from "./ReinicioAutoMenu";
 import { FaixaDreno } from "./FaixaDreno";
-import { PreferenciasPainel } from "./PreferenciasPainel";
 
 describe("plano 75: reiniciar sozinho com dreno", () => {
   it("a opção Com dreno existe, explica o que faz e grava 'dreno'", async () => {
@@ -24,26 +23,6 @@ describe("plano 75: reiniciar sozinho com dreno", () => {
   it("daemon antigo: indisponível e sem clique", () => {
     render(<ReinicioAutoMenu vista={{ fase: "indisponivel", valor: null, erro: "" }} onEscolher={vi.fn()} />);
     expect(screen.getByRole("radio", { name: /Com dreno/ })).toBeDisabled();
-  });
-
-  it("aparece no painel Preferências só quando recebe a vista", async () => {
-    const base = {
-      tema: "sistema" as const,
-      onTema: vi.fn(),
-      tela: { fase: "ligada" as const, erro: "", ligado: true },
-      onTela: vi.fn(),
-      retomada: { fase: "desligada" as const, erro: "" },
-      onRetomada: vi.fn(),
-      orquestracao: { fase: "pronta" as const, modo: "ligada" as const, erro: "" },
-      onOrquestracao: vi.fn(),
-    };
-    const { unmount } = render(<PreferenciasPainel {...base} />);
-    await userEvent.click(screen.getByRole("button", { name: "Preferências" }));
-    expect(screen.queryByText("Reiniciar sozinho depois de instalar")).toBeNull();
-    unmount();
-    render(<PreferenciasPainel {...base} reinicio={{ fase: "pronta", valor: "dreno", erro: "" }} onReinicio={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Preferências" }));
-    expect(screen.getByText("Reiniciar sozinho depois de instalar")).toBeInTheDocument();
   });
 
   it("faixa de dreno mostra a fila; sem dreno não aparece", () => {

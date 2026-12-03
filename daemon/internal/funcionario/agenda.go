@@ -37,6 +37,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	for _, f := range fs {
 		s.dispararAgenda(ctx, f)
 	}
+	if _, err := s.ExpirarAprovacoes(ctx); err != nil { // plano 142
+		log.Printf("funcionarios: expirar pedidos de aprovação: %v", err)
+	}
 	if err := s.FecharConversasOciosas(ctx); err != nil { // plano 69
 		log.Printf("funcionarios: conversas ociosas: %v", err)
 	}
@@ -122,6 +125,10 @@ func (s *Service) perdida(ctx context.Context, f Funcionario, slot time.Time, at
 // o horário que ela (ou uma adiada) tinha, se ainda estiver na janela, roda UMA vez como recuperação; horários vencidos enquanto o
 // daemon estava parado seguem a mesma regra (dentro da janela: recuperação; fora: perdida + alarme, uma por funcionário).
 func (s *Service) Reconciliar(ctx context.Context) error {
+	// Plano 142: pedido pendente sobrevive ao reinício (a execução aguardando não é "rodando"); o que venceu com o daemon parado expira agora.
+	if _, err := s.ExpirarAprovacoes(ctx); err != nil {
+		return err
+	}
 	agora := fmtT(s.agora())
 	if _, err := s.o.DB.ExecContext(ctx, `UPDATE funcionario_execucao SET estado='interrompida_reinicio', terminou_em=?, classe_falha='reinicio',
 		motivo='o daemon reiniciou durante a execução' WHERE estado='rodando'`, agora); err != nil {

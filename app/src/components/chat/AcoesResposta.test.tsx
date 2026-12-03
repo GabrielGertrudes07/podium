@@ -8,7 +8,7 @@ import { Mensagens } from "./Mensagens";
 
 let seq = 0;
 const ev = (p: Partial<ChatEvent> & Pick<ChatEvent, "kind">): ChatEvent => ({ seq: ++seq, ts: "2026-11-30T17:55:00Z", turn: 1, ...p });
-const props = { acoes: { decidir: vi.fn(), abrirFila: vi.fn() }, temMais: false, carregandoMais: false, onCarregarMais: () => {}, sessaoId: "s1" };
+const props = { acoes: { decidir: vi.fn() }, temMais: false, carregandoMais: false, onCarregarMais: () => {}, sessaoId: "s1" };
 const usuario = (t: string, ts?: string) => ev({ kind: "message", role: "user", blocks: [{ type: "text", text: t }], ...(ts ? { ts } : {}) });
 const assistente = (t: string, ts?: string) => ev({ kind: "message", role: "assistant", blocks: [{ type: "text", text: t }], ...(ts ? { ts } : {}) });
 
@@ -48,15 +48,22 @@ describe("item H: ícone do agente e US$ suave", () => {
     expect(container.querySelectorAll('svg[aria-label="Codex (OpenAI)"]')).toHaveLength(2);
   });
 
-  it("no rodapé '2 s · novo 40 mil · saída 800 · US$ 0,22' só o US$ usa a cor verde suave", () => {
+  it("rodapé do turno todo em cinza neutro (plano 287): nem o custo é verde, nem 'Interrompido' é laranja", () => {
     seq = 0;
-    const e = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "turn_end", turn_end: { ok: true, cost_usd: 0.22, input_tokens: 40000, output_tokens: 800, duration_ms: 2000 } })]);
+    const e = aplicarVarios(ESTADO_VAZIO, [
+      ev({ kind: "turn_end", turn_end: { ok: true, cost_usd: 0.22, input_tokens: 40000, output_tokens: 800, duration_ms: 2000 } }),
+      ev({ kind: "turn_end", turn_end: { ok: false, interrupted: true, cost_usd: 0.01, input_tokens: 584, output_tokens: 266, duration_ms: 6000 } }),
+    ]);
     render(<Mensagens estado={e} {...props} />);
-    const rodape = screen.getByTestId("fim-do-turno");
-    expect(rodape.textContent).toBe("2 s · novo 40 mil · saída 800 · US$ 0,22");
-    expect(screen.getByTestId("fim-custo").textContent).toBe("US$ 0,22");
-    expect(screen.getByTestId("fim-custo").className).toContain("text-run-suave");
-    expect(rodape.className).not.toContain("text-run-suave");
+    const rodapes = screen.getAllByTestId("fim-do-turno");
+    expect(rodapes).toHaveLength(2);
+    expect(rodapes[0].textContent).toBe("2 s · novo 40 mil · saída 800 · US$ 0,22");
+    expect(rodapes[1].textContent).toContain("Interrompido");
+    for (const r of rodapes) {
+      expect(r.className).toContain("text-muted-foreground");
+      expect(r.className).not.toMatch(/text-(wait|aviso|run|err)/);
+    }
+    for (const c of screen.getAllByTestId("fim-custo")) expect(c.className).not.toMatch(/text-(run|wait|aviso)/);
   });
 });
 

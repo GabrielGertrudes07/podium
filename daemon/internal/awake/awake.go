@@ -36,11 +36,35 @@ type Keeper struct {
 	Start  func() (Proc, error)
 	Grace  time.Duration
 	Now    func() time.Time
+	// Enabled (plano 217) diz se o ajuste "Manter o Mac acordado com agente trabalhando" está ligado. nil = sempre ligado.
+	// Desligado, o Keeper solta o caffeinate na hora (sem a folga) e não sobe outro.
+	Enabled func(context.Context) bool
 
 	mu       sync.Mutex
 	proc     Proc
 	idleFrom time.Time
+	lastErr  string
+	ativas   int
 }
+
+// Repouso é o estado do repouso automático (GET /v1/awake/repouso): Ligado é o ajuste, Rodando é o caffeinate vivo,
+// Ativas quantas sessões (e funcionários) o seguram e Erro o último problema ao subir o processo.
+type Repouso struct {
+	Ligado  bool
+	Rodando bool
+	Ativas  int
+	Erro    string
+}
+
+// Estado devolve o estado atual do repouso automático.
+func (k *Keeper) Estado(ctx context.Context) Repouso {
+	ligado := k.ligado(ctx) // lê o SQLite antes de travar: um GET lento não pode segurar o Tick
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return Repouso{Ligado: ligado, Rodando: k.proc != nil && !morreu(k.proc), Ativas: k.ativas, Erro: k.lastErr}
+}
+
+func (k *Keeper) ligado(ctx context.Context) bool { return k.Enabled == nil || k.Enabled(ctx) }
 
 // Tick avalia uma vez. Erro ao contar mantém o estado atual (nunca desliga nem liga por engano).
 func (k *Keeper) Tick(ctx context.Context) {
@@ -49,8 +73,18 @@ func (k *Keeper) Tick(ctx context.Context) {
 		return
 	}
 	now := k.now()
+	ligado := k.ligado(ctx)
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.ativas = n
+	if !ligado { // ajuste desligado: solta já e não volta a segurar
+		k.lastErr = ""
+		if k.proc != nil {
+			k.proc.Stop()
+			k.proc, k.idleFrom = nil, time.Time{}
+		}
+		return
+	}
 	// Plano 73: processo que morreu sozinho não pode ficar como "segurando": antes o Keeper achava que o Mac seguia
 	// protegido e nunca subia outro, e o Mac dormia com sessão ativa até o daemon reiniciar.
 	if k.proc != nil && morreu(k.proc) {
@@ -63,9 +97,10 @@ func (k *Keeper) Tick(ctx context.Context) {
 			p, err := k.Start()
 			if err != nil {
 				log.Printf("podiumd: não consegui impedir o repouso: %v", err)
+				k.lastErr = "Não consegui subir o caffeinate: " + err.Error()
 				return
 			}
-			k.proc = p
+			k.proc, k.lastErr = p, ""
 		}
 		return
 	}

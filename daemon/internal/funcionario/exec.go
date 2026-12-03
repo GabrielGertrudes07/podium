@@ -27,11 +27,11 @@ func (s *Service) Executar(ctx context.Context, id string, teste bool, idemKey s
 	gat := GatManual
 	switch {
 	case f.Estado == EstadoAposentado:
-		return Execucao{}, inv("funcionário aposentado não executa")
+		return Execucao{}, inv("agente aposentado não executa")
 	case teste:
 		gat = GatTeste
 	case f.Estado == EstadoRascunho:
-		return Execucao{}, inv("funcionário em rascunho só executa em teste")
+		return Execucao{}, inv("agente em rascunho só executa em teste")
 	}
 	// A chave é única no banco inteiro: a Idempotency-Key do cliente vale por funcionário (a mesma chave em outro funcionário é outra execução).
 	if idemKey == "" {
@@ -90,7 +90,12 @@ func (s *Service) iniciar(ctx context.Context, f Funcionario, gatilho, chave str
 		return Execucao{}, err
 	}
 	s.emitir("funcionario.execucao", f.ID, e.ID, e.Estado)
+	s.lancar(f, e)
+	return e, nil
+}
 
+// lancar roda a execução (já gravada como rodando) em segundo plano. Também é o caminho da execução liberada por aprovação (plano 142).
+func (s *Service) lancar(f Funcionario, e Execucao) {
 	s.mu.Lock()
 	ectx, cancel := context.WithCancel(s.base)
 	s.cancelar[e.ID] = &execVivo{cancel: cancel}
@@ -101,7 +106,6 @@ func (s *Service) iniciar(ctx context.Context, f Funcionario, gatilho, chave str
 		defer cancel()
 		s.rodar(ectx, f, e)
 	}()
-	return e, nil
 }
 
 // registrarTx insere uma linha de execução; os estados finais (pulada, adiada, perdida) já nascem terminados.
@@ -143,6 +147,14 @@ func (s *Service) registrarFinal(ctx context.Context, f Funcionario, gatilho, ch
 func (s *Service) Cancelar(ctx context.Context, execID string) error {
 	e, _, err := s.Execucao(ctx, execID)
 	if err != nil {
+		return err
+	}
+	if e.Estado == ExecAguardando { // cancelar uma execução que espera aprovação é recusar o pedido dela (plano 142)
+		var apID string
+		if err := s.o.DB.QueryRowContext(ctx, `SELECT id FROM funcionario_aprovacao WHERE execucao_id = ? AND estado = 'pendente'`, execID).Scan(&apID); err != nil {
+			return inv("a execução já terminou (%s)", e.Estado)
+		}
+		_, err := s.Decidir(ctx, apID, DecRecusar)
 		return err
 	}
 	if e.Estado != ExecRodando && e.Estado != ExecAgendada {
@@ -205,7 +217,8 @@ type resultado struct {
 	sessao, conta       string  // agente_sessao_id (o 72 bifurca) e conta usada
 	custo               float64 // US$ gastos, mesmo quando a execução falha
 	tokensIn, tokensOut int
-	pausar              string // teto que estourou antes de rodar: dia, mes ou global pausam; execucao só registra
+	pausar              string  // teto que estourou antes de rodar: dia, mes ou global pausam; execucao só registra
+	passos              []Passo // plano 139: chamadas de ferramenta (e aviso de fallback) gravadas junto do desfecho
 }
 
 // limitado guarda até max bytes e descarta o resto (sem nunca bloquear o processo filho).
@@ -255,7 +268,7 @@ func (s *Service) executarScript(ctx context.Context, f Funcionario, e Execucao)
 		return resultado{estado: ExecFalhouDef, classe: classe, motivo: motivo}
 	}
 	if st, err := os.Stat(f.Pasta); err != nil || !st.IsDir() {
-		return falha("inicio", "a pasta do funcionário não existe: "+f.Pasta)
+		return falha("inicio", "a pasta do agente não existe: "+f.Pasta)
 	}
 	coleta := filepath.Join(f.Pasta, "coleta")
 	if err := os.MkdirAll(coleta, 0o700); err != nil {
@@ -441,6 +454,10 @@ func (s *Service) gravarEntrega(funcID, execID, texto string) (path, hash string
 
 // finalizar grava o desfecho: execução, cursor, caderno e falhas seguidas numa transação só; depois pausa (3 falhas) e avisa.
 func (s *Service) finalizar(ctx context.Context, f Funcionario, e Execucao, r resultado) {
+	// Plano 142: estimativa acima do teto por execução vira pedido de aprovação (não gasta, não conta falha, não pausa).
+	if s.tentarPedidoTeto(ctx, f, e, &r) {
+		return
+	}
 	agora := fmtT(s.agora())
 	pausou, pausouTeto, nTeto := false, false, 0
 	tx, err := s.o.DB.BeginTx(ctx, nil)
@@ -455,6 +472,9 @@ func (s *Service) finalizar(ctx context.Context, f Funcionario, e Execucao, r re
 				return // já terminou por outro caminho (cancelada): não sobrescreve nem conta falha
 			}
 		}
+	}
+	if err == nil && len(r.passos) > 0 {
+		err = gravarPassosTx(ctx, tx, e.ID, r.passos)
 	}
 	if err == nil && r.caderno != "" && (r.estado == ExecEntregue || r.estado == ExecSemNovidade) {
 		err = s.anotarTx(ctx, tx, f.ID, "execucao", e.ID, r.caderno)
@@ -517,6 +537,10 @@ func (s *Service) finalizar(ctx context.Context, f Funcionario, e Execucao, r re
 	}
 	s.emitir("funcionario.execucao", f.ID, e.ID, r.estado)
 
+	if r.estado == ExecEntregue && e.Gatilho != GatTeste {
+		s.dispararEncadeados(ctx, f, e, r.path) // plano 156: "quando A entregar, rodar B"
+	}
+
 	switch r.estado {
 	case ExecEntregue:
 		if r.alertas != "" {
@@ -544,6 +568,7 @@ func (s *Service) finalizar(ctx context.Context, f Funcionario, e Execucao, r re
 	}
 	if pausouTeto {
 		s.emitir("funcionario.estado", f.ID, "", EstadoPausado)
+		s.pedirRetomada(ctx, f.ID, fmt.Sprintf("teto de gasto estourado %d vezes seguidas; a última: %s", nTeto, r.motivo))
 		s.avisar(ctx, f, e.ID, AvisoPausado, fmt.Sprintf("%s foi pausado: teto de gasto estourado %d vezes seguidas", f.Nome, nTeto))
 	}
 	if pausou {
@@ -556,8 +581,8 @@ func (s *Service) finalizar(ctx context.Context, f Funcionario, e Execucao, r re
 // teto_estourado até a primeira que não terminou assim. Para em FalhasParaPausar.
 func (s *Service) tetosSeguidosTx(ctx context.Context, tx *sql.Tx, funcID string) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT estado FROM funcionario_execucao WHERE funcionario_id = ? AND gatilho != ?
-		AND estado NOT IN (?,?,?,?,?) ORDER BY COALESCE(iniciou_em, agendada_para) DESC, id DESC LIMIT ?`,
-		funcID, GatTeste, ExecRodando, ExecPuladaSobrepos, ExecAdiadaReinicio, ExecAgendada, ExecCancelada, FalhasParaPausar)
+		AND estado NOT IN (?,?,?,?,?,?) ORDER BY COALESCE(iniciou_em, agendada_para) DESC, id DESC LIMIT ?`,
+		funcID, GatTeste, ExecRodando, ExecPuladaSobrepos, ExecAdiadaReinicio, ExecAgendada, ExecCancelada, ExecAguardando, FalhasParaPausar)
 	if err != nil {
 		return 0, err
 	}

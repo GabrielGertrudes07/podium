@@ -108,3 +108,40 @@ export function erroDaDecisao(code: string | undefined, message: string | undefi
   if (code === "answers_needed") return "Responda todas as perguntas antes de enviar.";
   return message || "Não consegui registrar a decisão. Tente de novo.";
 }
+
+/** Pergunta uma por vez: a próxima escolha é a seguinte, ou fica na última (aí o botão envia tudo). */
+export function proximaPergunta(atual: number, total: number): number {
+  return Math.min(Math.max(atual + 1, 0), Math.max(total - 1, 0));
+}
+
+export function perguntaAnterior(atual: number): number {
+  return Math.max(atual - 1, 0);
+}
+
+/** Tecla 1–9 → índice da opção (null se fora do alcance; o "Outro" não tem número). */
+export function opcaoDaTecla(tecla: string, q: ChatQuestion): number | null {
+  if (!/^[1-9]$/.test(tecla)) return null;
+  const i = Number(tecla) - 1;
+  return i < q.options.length ? i : null;
+}
+
+/** O alvo é um campo de texto (compositor, "Outro", motivo): tecla digitada ali nunca é atalho de decisão. */
+export function emCampoDeTexto(alvo: EventTarget | null): boolean {
+  const el = alvo as HTMLElement | null;
+  return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text") || el.isContentEditable);
+}
+
+/** O cartão está à vista: nenhum ancestral escondido (o ChatView de outra aba segue montado com `hidden`) nem `aria-hidden`/`inert`. */
+export function cartaoVisivel(cartao: HTMLElement | null): boolean {
+  if (!cartao || !cartao.isConnected) return false;
+  return !cartao.closest('[hidden], [aria-hidden="true"], [inert]');
+}
+
+/**
+ * Atalho de decisão (aprovar/negar/responder) só com o cartão VISÍVEL e o foco DENTRO dele. Sem foco no cartão (body, compositor,
+ * outra aba, outro cartão) nenhuma tecla decide, nem sendo o único pedido aberto: aprovar permissão exige o dono olhando para ela.
+ */
+export function atalhoPermitido(cartao: HTMLElement | null, foco: Element | null): boolean {
+  if (!cartao || !foco) return false;
+  return cartaoVisivel(cartao) && cartao.contains(foco);
+}

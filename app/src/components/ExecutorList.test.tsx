@@ -342,12 +342,32 @@ describe("ExecutorList: coluna recolhida (plano 84, item F)", () => {
     expect(temExecutoras(normal, [sess({ parent_id: normal.id })])).toBe(true);
   });
 
-  it("plano 10: executora em conta diferente da mãe aparece sob ela com o selo; na mesma conta não tem selo", () => {
+  it("plano 10: executora em conta diferente da mãe aparece sob ela sem selo e mantém a conta no cartão", () => {
     const mae = sess({ orchestrator: true, account: "nova" });
     const igual = sess({ parent_id: mae.id, title: "Mesma", account: "nova", status: "ativa" });
     const outra = sess({ parent_id: mae.id, title: "Ficou", account: "antiga", status: "parada", stopped_reason: "limite_conta" });
     render(<ExecutorList parent={mae} executors={[igual, outra]} selectedId={null} onSelect={() => {}} agora={agora} />);
-    expect(within(screen.getByRole("button", { name: /Ficou/ })).getByTestId("selo-conta-diferente")).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: /Mesma/ })).queryByTestId("selo-conta-diferente")).not.toBeInTheDocument();
+    const cartaoOutra = screen.getByRole("button", { name: /Ficou/ });
+    expect(within(cartaoOutra).getByTestId("conta-executora")).toBeInTheDocument();
+    expect(cartaoOutra).not.toHaveTextContent("conta diferente da m");
+    expect(screen.queryByTestId("selo-conta-diferente")).not.toBeInTheDocument();
+  });
+});
+
+describe("plano 173: executoras sem rolagem horizontal", () => {
+  it("N executoras com títulos longos ficam na vertical: a lista não rola na horizontal e os cartões quebram linha", () => {
+    const mae = sess({ orchestrator: true, account: "conta-a" });
+    const longo = "titulo-sem-espacos-".repeat(12);
+    const fs = Array.from({ length: 12 }, (_, i) => sess({ parent_id: mae.id, title: `${i}-${longo}`, account: "conta-b" }));
+    render(<ExecutorList parent={mae} executors={fs} selectedId={null} onSelect={() => {}} agora={agora} />);
+    const lista = screen.getByTestId("lista-executoras");
+    expect(lista.className).toContain("scroll-y"); // overflow-x escondido, só vertical
+    expect(lista.className).not.toMatch(/overflow-x-(auto|scroll)/);
+    const cartoes = screen.getAllByTestId("card-executora");
+    expect(cartoes).toHaveLength(12);
+    for (const c of cartoes) {
+      expect(within(c).getAllByText(/titulo-sem-espacos/)[0].className).toMatch(/break-words|line-clamp/);
+      expect(within(c).getByTestId("conta-executora")).toBeInTheDocument();
+    }
   });
 });

@@ -3,6 +3,7 @@ import type { HistoryItem, Session } from "@contrato/types";
 import type { Api, ApiError, DaemonConfig } from "@/lib/api";
 import { useHistorico } from "@/hooks/useHistorico";
 import { dataHoraSP } from "@/lib/historico";
+import { rotuloModelo } from "@/lib/modelos";
 import { formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "./AgentIcon";
 import { Badge, Button } from "./ui";
@@ -63,7 +64,7 @@ export function HistoryView({ api, buscaInicial = "", debounceMs = 250, onRenova
       <div className="scroll min-h-0 flex-1 overflow-y-auto" aria-busy={h.carga === "carregando"}>
         <Carregando ativo={h.carga === "carregando"} rotulo="Carregando o histórico…" className="flex flex-col gap-2">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="rounded-2xl border border-border bg-card p-3">
+            <div key={i} className="rounded-2xl bg-superficie-2 p-3">
               <Skeleton className="h-4 w-2/5" />
               <Skeleton className="mt-2 h-3 w-4/5" />
             </div>
@@ -125,7 +126,7 @@ function Cartao({ api, item, onRenovar, onReaberto }: { api: Props["api"]; item:
   }
 
   return (
-    <li data-testid="cartao-historico" className="rounded-2xl border border-border bg-background/40 p-3.5">
+    <li data-testid="cartao-historico" className="rounded-2xl bg-superficie-2 p-3.5">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -135,7 +136,7 @@ function Cartao({ api, item, onRenovar, onReaberto }: { api: Props["api"]; item:
           <div className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground">
             <AgentIcon agent={item.agent} />
             <span>
-              {item.model} · conta {item.account}
+              {rotuloModelo(item.model)} · conta {item.account}
             </span>
             <span aria-hidden="true">·</span>
             <span>encerrada {dataHoraSP(item.ended_at)}</span>

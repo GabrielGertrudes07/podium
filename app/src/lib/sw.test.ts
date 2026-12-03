@@ -133,9 +133,9 @@ describe("service worker: push e clique", () => {
 
   it("mostra só texto curto vindo do daemon e ignora URL hostil", async () => {
     const { ouvintes, notificacoes } = monta();
-    await push(ouvintes, { titulo: "Precisa de você", corpo: "Sessão Projeto exemplo", url: "//evil.example/x" });
+    await push(ouvintes, { titulo: "Precisa de você", corpo: "Sessão Kaizen", url: "//evil.example/x" });
     expect(notificacoes[0].titulo).toBe("Precisa de você");
-    expect(notificacoes[0].opts.body).toBe("Sessão Projeto exemplo");
+    expect(notificacoes[0].opts.body).toBe("Sessão Kaizen");
     expect(notificacoes[0].opts.data.url).toBe("/");
     await push(ouvintes, { url: "https://evil.example" });
     expect(notificacoes[1].opts.data.url).toBe("/");

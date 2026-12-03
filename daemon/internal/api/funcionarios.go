@@ -47,14 +47,15 @@ const (
 
 // Códigos de FuncionarioErro.
 const (
-	FuncErrCorpoInvalido     = "corpo_invalido"     // 400: JSON malformado ou campo desconhecido
-	FuncErrInvalido          = "invalido"           // 422: valor que o núcleo recusa (a frase em `erro` diz qual)
-	FuncErrInstrucoesGrandes = "instrucoes_grandes" // 422: instruções acima de 8 KB
-	FuncErrTipoIndisponivel  = "tipo_indisponivel"  // 422: analista/leitor em POST/PATCH até os planos 70/72
-	FuncErrNaoEncontrado     = "nao_encontrado"     // 404
-	FuncErrRodando           = "rodando"            // 409: já há execução em andamento (com `desde`)
-	FuncErrIndisponivel      = "indisponivel"       // 501: conversa com a entrega, até o plano 69
-	FuncErrInterno           = "interno"            // 500
+	FuncErrCorpoInvalido      = "corpo_invalido"      // 400: JSON malformado ou campo desconhecido
+	FuncErrIdentidadeInvalida = "identidade_invalida" // 400: avatar ou cor com mais de 32 caracteres ou fora de [a-z0-9-]
+	FuncErrInvalido           = "invalido"            // 422: valor que o núcleo recusa (a frase em `erro` diz qual)
+	FuncErrInstrucoesGrandes  = "instrucoes_grandes"  // 422: instruções acima de 8 KB
+	FuncErrTipoIndisponivel   = "tipo_indisponivel"   // 422: analista/leitor em POST/PATCH até os planos 70/72
+	FuncErrNaoEncontrado      = "nao_encontrado"      // 404
+	FuncErrRodando            = "rodando"             // 409: já há execução em andamento (com `desde`)
+	FuncErrIndisponivel       = "indisponivel"        // 501: conversa com a entrega, até o plano 69
+	FuncErrInterno            = "interno"             // 500
 )
 
 // FuncionarioErro é o corpo de erro das rotas /v1/funcionarios*. Desde só vem em `rodando` (RFC 3339 UTC).
@@ -86,7 +87,9 @@ type Funcionario struct {
 	TetoExecucaoUSD      float64  `json:"teto_execucao_usd"`
 	TetoDiaUSD           float64  `json:"teto_dia_usd"`
 	TetoMesUSD           float64  `json:"teto_mes_usd"`
-	Aviso                string   `json:"aviso"` // sempre | so_alerta | nunca
+	Avatar               string   `json:"avatar,omitempty"` // id da galeria do app (até 32, [a-z0-9-])
+	Cor                  string   `json:"cor,omitempty"`    // token da paleta (até 32, [a-z0-9-])
+	Aviso                string   `json:"aviso"`            // sempre | so_alerta | nunca
 	ConversaInatividadeS int      `json:"conversa_inatividade_s"`
 	Estado               string   `json:"estado"`
 	MotivoPausa          string   `json:"motivo_pausa,omitempty"`
@@ -127,6 +130,8 @@ type FuncionarioEntrada struct {
 	TetoMesUSD           *float64  `json:"teto_mes_usd,omitempty"`
 	Aviso                *string   `json:"aviso,omitempty"`
 	ConversaInatividadeS *int      `json:"conversa_inatividade_s,omitempty"`
+	Avatar               *string   `json:"avatar,omitempty"` // até 32, [a-z0-9-]; "" limpa
+	Cor                  *string   `json:"cor,omitempty"`    // até 32, [a-z0-9-]; "" limpa
 }
 
 // FuncionarioEstadoRequest é o corpo de POST /v1/funcionarios/{id}/estado (ativo, pausado ou aposentado; aposentar é definitivo).
@@ -222,4 +227,50 @@ type FuncionarioEvento struct {
 	FuncionarioID string `json:"funcionario_id"`
 	ExecucaoID    string `json:"execucao_id,omitempty"`
 	Estado        string `json:"estado"`
+}
+
+// FuncionarioVersaoItem é uma linha de GET /v1/funcionarios/{id}/versoes (plano 157). Resumo = campos que mudaram desde a versão anterior.
+type FuncionarioVersaoItem struct {
+	Numero   int    `json:"numero"`
+	CriadoEm string `json:"criado_em"`
+	Origem   string `json:"origem"` // base | edicao | restaurar:N
+	Resumo   string `json:"resumo"`
+}
+
+// FuncionarioVersoes é a resposta de GET /v1/funcionarios/{id}/versoes (da mais nova à mais antiga).
+type FuncionarioVersoes struct {
+	Versoes []FuncionarioVersaoItem `json:"versoes"`
+}
+
+// FuncionarioVersao é a resposta de GET /v1/funcionarios/{id}/versoes/{n}: o snapshot da configuração (sem segredo; texto com segredo vem mascarado).
+type FuncionarioVersao struct {
+	Numero   int               `json:"numero"`
+	CriadoEm string            `json:"criado_em"`
+	Origem   string            `json:"origem"`
+	Config   FuncionarioConfig `json:"config"`
+}
+
+// FuncionarioConfig é a configuração do funcionário guardada numa versão.
+type FuncionarioConfig struct {
+	Nome               string   `json:"nome"`
+	Papel              string   `json:"papel"`
+	Instrucoes         string   `json:"instrucoes"`
+	ComandoColeta      string   `json:"comando_coleta"`
+	Modelo             string   `json:"modelo"`
+	Esforco            string   `json:"esforco"`
+	Conta              string   `json:"conta"`
+	Pasta              string   `json:"pasta"`
+	PerfilLeitura      string   `json:"perfil_leitura"`
+	PastasLeitura      []string `json:"pastas_leitura"`
+	AgendaCron         string   `json:"agenda_cron"`
+	Fuso               string   `json:"fuso"`
+	PoliticaPerdida    string   `json:"politica_perdida"`
+	JanelaRecuperacaoS int      `json:"janela_recuperacao_s"`
+	PrazoS             int      `json:"prazo_s"`
+	TetoExecucaoUSD    float64  `json:"teto_execucao_usd"`
+	TetoDiaUSD         float64  `json:"teto_dia_usd"`
+	TetoMesUSD         float64  `json:"teto_mes_usd"`
+	Aviso              string   `json:"aviso"`
+	Avatar             string   `json:"avatar"`
+	Cor                string   `json:"cor"`
 }

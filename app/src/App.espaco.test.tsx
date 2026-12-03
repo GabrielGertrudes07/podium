@@ -34,7 +34,7 @@ function daemon() {
   );
 }
 const cartao = (s: { id: string }) => document.querySelector<HTMLElement>(`[data-session-id="${s.id}"]`)!;
-const selecionada = (s: { id: string }) => cartao(s).classList.contains("ring-1");
+const selecionada = (s: { id: string }) => cartao(s).classList.contains("bg-superficie-3");
 
 async function montar() {
   daemon();
@@ -118,12 +118,13 @@ describe("Espaço pula para a próxima que precisa de você (plano 36)", () => {
 
   it("chave de avisos nas configurações: com som → sem som → desligados, lembrada", async () => {
     const u = await montar();
-    await u.click(screen.getByRole("button", { name: "Preferências" }));
+    await u.click(screen.getByRole("button", { name: /^Configurações/ }));
+    await u.click(screen.getByRole("button", { name: "Notificações" }));
     expect(screen.getByRole("radio", { name: "Com som" })).toHaveAttribute("aria-checked", "true");
     await u.click(screen.getByRole("radio", { name: "Sem som" }));
     await u.click(screen.getByRole("radio", { name: "Desligados" }));
     expect(screen.getByRole("radio", { name: "Desligados" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("pref-estado-avisos")).toHaveTextContent("Avisos desligados");
+    expect(screen.getByText(/Agora: Desligados/)).toBeInTheDocument();
     expect(localStorage.getItem("podium.avisos")).toBe("desligados");
   });
 
@@ -146,7 +147,8 @@ describe("Espaço pula para a próxima que precisa de você (plano 36)", () => {
     act(() => ev.recv(JSON.stringify({ type: "session.status", at: "x", data: { session_id: c.id, status: "precisa_voce", previous: "ativa" } })));
     expect(enviadas).toHaveLength(1);
     expect(enviadas[0]).toEqual({ titulo: "Podium: precisa de você", silent: false });
-    await u.click(screen.getByRole("button", { name: "Preferências" }));
+    await u.click(screen.getByRole("button", { name: /^Configurações/ }));
+    await u.click(screen.getByRole("button", { name: "Notificações" }));
     await u.click(screen.getByRole("radio", { name: "Sem som" }));
     act(() => ev.recv(JSON.stringify({ type: "session.status", at: "x", data: { session_id: c.id, status: "ativa", previous: "precisa_voce" } })));
     act(() => ev.recv(JSON.stringify({ type: "session.status", at: "x", data: { session_id: c.id, status: "parada", previous: "ativa", stopped_reason: "fim_do_turno" } })));

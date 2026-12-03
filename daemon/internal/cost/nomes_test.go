@@ -162,6 +162,7 @@ func TestMigrationReleHistoricoParaNomes(t *testing.T) {
 	if _, err := s.DB.Exec(string(b)); err != nil {
 		t.Fatal(err)
 	}
+	c.seen = nil // a migration roda antes de o coletor existir: cache de stat vazio
 	res, err := c.Run()
 	if err != nil {
 		t.Fatal(err)

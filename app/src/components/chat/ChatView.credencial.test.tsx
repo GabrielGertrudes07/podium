@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function monta(itens: QueueItem[]) {
-  return render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} credencial={{ itens, onDecidido: vi.fn() }} />);
+  return render(<ChatView cfg={cfg} session={sessao} credencial={{ itens, onDecidido: vi.fn() }} />);
 }
 
 describe("cadeado de credencial só com pedido pendente (plano 41)", () => {
@@ -57,7 +57,7 @@ describe("cadeado de credencial só com pedido pendente (plano 41)", () => {
   it("resolvido o pedido, o cadeado some de novo", () => {
     const { rerender } = monta([pedidoCred()]);
     expect(screen.getByTestId("botao-credencial")).toBeTruthy();
-    rerender(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} credencial={{ itens: [], onDecidido: vi.fn() }} />);
+    rerender(<ChatView cfg={cfg} session={sessao} credencial={{ itens: [], onDecidido: vi.fn() }} />);
     expect(screen.queryByTestId("botao-credencial")).toBeNull();
   });
 
@@ -81,7 +81,7 @@ describe("cadeado de credencial só com pedido pendente (plano 41)", () => {
 
   it("celular: nem cadeado nem item no menu (o valor só se digita no Mac)", async () => {
     const u = userEvent.setup();
-    render(<ChatView cfg={cfg} session={sessao} celular onAbrirFila={vi.fn()} credencial={{ itens: [pedidoCred()], onDecidido: vi.fn() }} />);
+    render(<ChatView cfg={cfg} session={sessao} celular credencial={{ itens: [pedidoCred()], onDecidido: vi.fn() }} />);
     expect(screen.queryByTestId("botao-credencial")).toBeNull();
     await u.click(screen.getByTestId("botao-anexar"));
     expect(screen.queryByTestId("menu-credencial")).toBeNull();

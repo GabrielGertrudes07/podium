@@ -45,6 +45,6 @@ describe("FaixaSegundoPlano", () => {
     render(<FaixaSegundoPlano tarefas={t(1)} />);
     const coluna = screen.getByTestId("chat-segundo-plano").closest('[data-testid="coluna-chat"]');
     expect(coluna).not.toBeNull();
-    expect(coluna!.firstElementChild!.className).toContain("max-w-[720px]");
+    expect(coluna!.firstElementChild!.className).toContain("max-w-[800px]");
   });
 });

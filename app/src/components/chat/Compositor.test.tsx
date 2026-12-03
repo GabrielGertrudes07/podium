@@ -14,7 +14,6 @@ function montar(p: Partial<ComponentProps<typeof Compositor>> = {}) {
     fila: [],
     onEnviar: vi.fn(async () => true),
     onParar: vi.fn(),
-    onCancelarFila: vi.fn(),
     copiar: vi.fn(async (f: File) => ({ name: f.name, path: `/anexos/${f.name}`, size: f.size })),
     completar: vi.fn(async () => [] as { name: string; path: string }[]),
     ...p,
@@ -73,20 +72,6 @@ describe("Compositor", () => {
     expect(props.onParar).not.toHaveBeenCalled();
   });
 
-  it("a fila mostra 'Na fila' e Cancelar chama o cancelamento daquela mensagem", async () => {
-    const u = userEvent.setup();
-    const { props } = montar({
-      rodando: true,
-      fila: [
-        { id: "m1", texto: "primeira da fila", anexos: [] },
-        { id: "m2", texto: "segunda", anexos: [] },
-      ],
-    });
-    expect(screen.getAllByText("Na fila")).toHaveLength(2);
-    await u.click(screen.getByRole("button", { name: /Cancelar a mensagem na fila: segunda/ }));
-    expect(props.onCancelarFila).toHaveBeenCalledWith("m2");
-  });
-
   it("colar imagem vira bloco de imagem (base64) com miniatura, dá para tirar, e sai junto com a mensagem", async () => {
     const u = userEvent.setup();
     const { props, caixa } = montar();
@@ -103,6 +88,24 @@ describe("Compositor", () => {
     const [texto, anexos] = (props.onEnviar as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(texto).toBe("");
     expect(anexos).toEqual([{ name: "outra.png", media_type: "image/png", data: expect.any(String) }]);
+  });
+
+  it("PNG de 8,3 MB (no desktop) é reduzido e vai como bloco de imagem com miniatura, sem cair no cartão genérico (plano 170)", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 5000, height: 4000, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => cb(new Blob([new Uint8Array(900_000)], { type: "image/jpeg" })));
+    const u = userEvent.setup();
+    const { props, ref } = montar({ session: { ...sessao, id: "s-8mb" } });
+    await waitFor(async () => {
+      await ref.current!.receberArquivos([png("captura.png", 8_300_000)]);
+    });
+    expect(props.copiar).not.toHaveBeenCalled();
+    await screen.findByRole("img", { name: "captura.jpg" });
+    await u.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(props.onEnviar).toHaveBeenCalled());
+    expect((props.onEnviar as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual([{ name: "captura.jpg", media_type: "image/jpeg", data: expect.any(String) }]);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("imagem grande, PDF, .zip e .csv vão pela cópia do daemon (caminho), cada um com seu chip de tipo e tamanho", async () => {
@@ -199,15 +202,6 @@ describe("Compositor", () => {
     expect(screen.getByRole("img", { name: "dois.png" })).toBeTruthy();
   });
 
-  it("mensagem na fila do daemon mostra 'Na fila' com Cancelar", async () => {
-    const u = userEvent.setup();
-    const { props } = montar({ fila: [{ id: "m1", texto: "espera", anexos: [] }] });
-    expect(screen.getByText("Na fila")).toBeTruthy();
-    expect(screen.queryByText("Não enviou")).toBeNull();
-    await u.click(screen.getByRole("button", { name: /Cancelar a mensagem na fila: espera/ }));
-    expect(props.onCancelarFila).toHaveBeenCalledWith("m1");
-  });
-
   it("rodapé: 'O Claude é uma IA e pode cometer erros.' e a dica de teclado no placeholder", () => {
     const { caixa } = montar();
     expect(screen.getByTestId("aviso-ia").textContent).toBe("O Claude é uma IA e pode cometer erros.");
@@ -220,11 +214,10 @@ describe("Compositor", () => {
     expect(screen.getByTestId("aviso-ia").textContent).toBe("O Codex é uma IA e pode cometer erros.");
   });
 
-  it("no celular não há microfone; o '+' existe, com 44 px, ao lado de câmera e galeria", () => {
+  it("no celular o '+' existe, com 44 px, ao lado de câmera e galeria", () => {
     montar({ celular: true });
     expect(screen.getByTestId("botao-anexar").className).toContain("h-11");
     expect(screen.getByRole("button", { name: "Tirar foto" })).toBeInTheDocument();
-    expect(screen.queryByTestId("botao-ditado")).not.toBeInTheDocument();
   });
 
   // Plano 88 (A): o seletor troca modelo e esforço pelo PATCH; vale na próxima mensagem; turno rodando = só leitura.
@@ -527,36 +520,23 @@ describe("Compositor", () => {
     });
   });
 
-  // Plano 88 (G): sem a ponte do Electron (navegador, celular) o botão de ditado nem aparece.
-  it("sem o app do Mac não há botão de microfone", () => {
+  it("nenhum botão de gravação de voz aparece, com ou sem o app do Mac", () => {
     montar();
-    expect(screen.queryByTestId("botao-ditado")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /gravar|voz/i })).not.toBeInTheDocument();
   });
 
   describe("parar e enviar a fila (plano 92)", () => {
     const na = (t: string, i = 1) => ({ id: `f${i}`, texto: t, anexos: [] });
-    const botao = () => screen.queryByRole("button", { name: /Parar e enviar/ }) as HTMLButtonElement | null;
 
-    it("o botão só aparece com fila e turno rodando", () => {
-      const onI = vi.fn();
-      const { rerender, props } = montar({ rodando: true, fila: [], onPararEEnviarFila: onI });
-      expect(botao()).toBeNull();
-      rerender(<Compositor {...props} rodando={false} fila={[na("a")]} onPararEEnviarFila={onI} />);
-      expect(botao()).toBeNull();
-      rerender(<Compositor {...props} rodando fila={[na("a")]} onPararEEnviarFila={onI} />);
-      expect(botao()?.textContent).toBe("Parar e enviar a fila");
-      rerender(<Compositor {...props} rodando fila={[na("a"), na("b", 2)]} onPararEEnviarFila={onI} />);
-      expect(botao()?.textContent).toBe("Parar e enviar as 2");
-    });
-
-    it("clicar chama a ação; fica desabilitado enquanto parando", async () => {
+    it("plano 167: Cmd+Enter com o compositor vazio e fila não vazia é 'enviar agora' (sem enviar texto novo)", async () => {
       const u = userEvent.setup();
+      const onEnviar = vi.fn(async () => true);
       const onI = vi.fn();
-      const { rerender, props } = montar({ rodando: true, fila: [na("a")], onPararEEnviarFila: onI });
-      await u.click(botao()!);
+      const { caixa } = montar({ session: { ...sessao, effort: "high" as const, id: "s-plano167" }, rodando: true, fila: [na("a")], onEnviar, onPararEEnviarFila: onI });
+      caixa().focus();
+      await u.keyboard("{Meta>}{Enter}{/Meta}");
       expect(onI).toHaveBeenCalledTimes(1);
-      rerender(<Compositor {...props} rodando parando fila={[na("a")]} onPararEEnviarFila={onI} />);
-      expect(botao()!.disabled).toBe(true);
+      expect(onEnviar).not.toHaveBeenCalled();
     });
 
     it("Cmd+Enter com turno rodando põe o texto na fila e depois interrompe", async () => {
@@ -598,5 +578,38 @@ describe("Compositor", () => {
       rerender(<Compositor {...props} rodando onPararEEnviarFila={onI} />);
       expect(caixa().getAttribute("placeholder")).toContain("⌘Enter para e envia");
     });
+  });
+});
+
+describe("Compositor com pergunta pendente (plano 239)", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("avisa e envia como resposta (sem enfileirar)", async () => {
+    const u = userEvent.setup();
+    const responder = vi.fn(async () => {});
+    const { props, caixa } = montar({
+      perguntaPendente: { pergunta: "Qual banco?", responder },
+      fila: [{ id: "m1", texto: "oi", anexos: 0 }] as never,
+    });
+    expect(screen.getByTestId("aviso-pergunta").textContent).toContain("Há uma pergunta aberta acima: responda ali.");
+    expect(screen.queryByRole("button", { name: "Enviar como resposta" })).toBeNull();
+    await u.type(caixa(), "Postgres");
+    await u.click(screen.getByRole("button", { name: "Enviar como resposta" }));
+    await waitFor(() => expect(responder).toHaveBeenCalledWith("Postgres"));
+    expect(props.onEnviar).not.toHaveBeenCalled();
+    await waitFor(() => expect(caixa().value).toBe(""));
+  });
+
+  it("com várias perguntas só avisa: não oferece enviar como resposta", async () => {
+    const u = userEvent.setup();
+    const { caixa } = montar({ perguntaPendente: { responder: vi.fn(async () => {}) } });
+    await u.type(caixa(), "texto");
+    expect(screen.getByTestId("aviso-pergunta")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Enviar como resposta" })).toBeNull();
+  });
+
+  it("sem pergunta pendente não há aviso", () => {
+    montar();
+    expect(screen.queryByTestId("aviso-pergunta")).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/session"
 )
 
 // Rotas do modo chat (plano 67a). O contrato é o do fake (`podiumd --fake`), que o app já consome.
@@ -34,6 +36,17 @@ func (s *Server) mountChat(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/sessions/{id}/permission-mode", s.chatPermissionMode) // plano 16
 	mux.HandleFunc("PATCH /v1/sessions/{id}", s.patchSession)                      // plano 88: modelo e esforço da sessão
 	mux.HandleFunc("GET /v1/sessions/{id}/conversation", s.chatConversation)
+	mux.HandleFunc("GET /v1/sessions/{id}/anteriores", s.chatAnteriores) // plano 199
+}
+
+// chatAnteriores (plano 199): a cadeia de sessões que esta continua, só leitura (o app mostra o histórico delas acima do chat).
+func (s *Server) chatAnteriores(w http.ResponseWriter, r *http.Request) {
+	items, err := s.m.Anteriores(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, api.SessionAnteriores{Items: items})
 }
 
 func imagemValida(a api.ChatAnexo) bool {
@@ -158,6 +171,14 @@ func (s *Server) chatConversation(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 	all, err := s.m.ChatHistory(r.Context(), r.PathValue("id"))
+	if errors.Is(err, session.ErrEnded) {
+		// plano 199: sessão encerrada (ex.: a antiga de uma troca de sessão) lê o histórico do arquivo de sessão do agente, só leitura
+		all, err = s.m.ChatHistoryEnded(r.Context(), r.PathValue("id"))
+		if err != nil && !errors.Is(err, session.ErrNotChat) && !errors.Is(err, session.ErrNotFound) {
+			api.WriteError(w, http.StatusNotFound, api.CodeNotFound, "histórico indisponível: a conversa não tem arquivo de sessão")
+			return
+		}
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

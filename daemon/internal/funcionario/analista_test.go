@@ -168,8 +168,9 @@ func TestEstimativaMaiorQueOSaldoNaoRodaESemChamarOClaude(t *testing.T) {
 	_, args := a.claudeFalso(t, okJSON("ok"+blocoOK, 0.001), 0)
 	f := a.novoAnalista(t, "Apertado", func(n *Novo) { n.TetoExecucaoUSD = 0.0005 })
 	e := a.rodar(t, f.ID, "k")
-	if e.Estado != ExecTetoEstourado || !strings.Contains(e.Motivo, "não rodou") {
-		t.Fatalf("execução = %s %q, quer teto_estourado sem rodar", e.Estado, e.Motivo)
+	// Plano 142: estimativa acima do teto por execução pede aprovação do dono (aguardando_aprovacao) em vez de morrer como teto_estourado.
+	if e.Estado != ExecAguardando || !strings.Contains(e.Motivo, "não rodou") {
+		t.Fatalf("execução = %s %q, quer aguardando_aprovacao sem rodar", e.Estado, e.Motivo)
 	}
 	if _, err := os.Stat(args); err == nil {
 		t.Error("o claude foi chamado mesmo com a estimativa acima do teto")
@@ -444,6 +445,11 @@ func TestTetoEstouradoNaoContaComoFalhaTecnicaMasPausaComMensagemPropria(t *test
 	a := novoAmbiente(t)
 	a.claudeFalso(t, okJSON("ok"+blocoOK, 0.001), 0)
 	f := a.novoAnalista(t, "Apertado", func(n *Novo) { n.TetoExecucaoUSD = 0.0005 })
+	// Plano 142: a 1ª estimativa acima do teto vira pedido de aprovação (aguardando_aprovacao); com o pedido pendente, as seguintes são
+	// teto_estourado e só elas contam para a pausa.
+	if e := a.rodar(t, f.ID, "k0"); e.Estado != ExecAguardando {
+		t.Fatalf("execução 0 = %s, quer aguardando_aprovacao", e.Estado)
+	}
 	for i, k := range []string{"k1", "k2"} {
 		if e := a.rodar(t, f.ID, k); e.Estado != ExecTetoEstourado {
 			t.Fatalf("execução %d = %s", i+1, e.Estado)

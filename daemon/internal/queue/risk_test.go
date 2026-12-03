@@ -47,7 +47,7 @@ func TestClassifyBashTabelaDeRisco(t *testing.T) {
 		{"rg --pre /tmp/x.sh foo", api.RiscoMedio},
 		{"git grep -O/tmp/x.sh foo", api.RiscoMedio},
 		{"git grep --open-files-in-pager=/tmp/x.sh foo", api.RiscoMedio},
-		{"sort -o ~/.zshrc /dev/null", api.RiscoMedio},
+		{"sort -o ~/.zshrc /dev/null", api.RiscoAlto}, // plano 220: grava no .zshrc (arquivo sensível): sobe de médio para alto
 		{"sort --output=a.txt b.txt", api.RiscoMedio},
 		{"uniq a.txt b.txt", api.RiscoMedio},
 		{"git diff --output=a.patch", api.RiscoMedio},

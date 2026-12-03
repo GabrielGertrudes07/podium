@@ -70,22 +70,22 @@ export function MoverContaDialog({ cfg, session, erro, enviando, executoras = 0,
       }
     >
       {modo === "encerrar-e-retomar" && (
-        <p className="mb-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <p className="mb-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           O agente está parado. Vou encerrar a sessão agora e retomar a mesma conversa na outra conta, na mesma pasta.
         </p>
       )}
       {modo === "mover" && executoras === 0 && (
-        <p data-testid="aviso-executora-sozinha" className="mb-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <p data-testid="aviso-executora-sozinha" className="mb-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           Só esta executora troca de conta e volta com a mesma conversa. A orquestradora e as outras executoras não são afetadas.
         </p>
       )}
       {modo === "mover" && executoras > 0 && (
-        <p data-testid="aviso-executoras" className="mb-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <p data-testid="aviso-executoras" className="mb-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           {executoras === 1 ? "A executora segue viva" : `As ${executoras} executoras seguem vivas`}: só a orquestradora troca de conta e volta com a mesma conversa e as ferramentas de orquestradora.
         </p>
       )}
       {modo === "interromper-e-mover" && (
-        <p data-testid="aviso-interromper" className="mb-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <p data-testid="aviso-interromper" className="mb-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           {conta
             ? `Ela vai ser interrompida, trocar para ${alvo} e continuar de onde parou.`
             : "Ela está trabalhando: vai ser interrompida, trocar para a conta escolhida e continuar de onde parou."}
@@ -116,7 +116,7 @@ export function MoverContaDialog({ cfg, session, erro, enviando, executoras = 0,
               onClick={() => setEscolhida(a.id)}
               className={cn(
                 "flex min-h-9 flex-col items-start gap-0.5 rounded-2xl border px-3 py-1.5 text-left",
-                on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/60",
+                on ? "border-foreground/50 bg-muted" : "border-border hover:bg-muted/60",
                 motivo !== "" && "opacity-60",
               )}
             >

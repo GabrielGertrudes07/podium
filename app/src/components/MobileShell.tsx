@@ -1,9 +1,10 @@
 import { useEsforcos } from "@/hooks/useEsforcos";
 import { useFuncionarios } from "@/hooks/useFuncionarios";
 import { FuncionariosView } from "@/components/FuncionariosView";
-import { EsforcosView } from "@/components/EsforcosView";
+import { InboxAgentes } from "@/components/agentes/InboxAgentes";
+import { useInboxAgentes } from "@/hooks/useInboxAgentes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Esforco, QueueItem, Session } from "@contrato/types";
+import type { Esforco, PodiumEvent, QueueItem, Session } from "@contrato/types";
 import { Api, type DaemonConfig } from "@/lib/api";
 import { CostStore } from "@/lib/costStore";
 import { cn } from "@/lib/cn";
@@ -11,23 +12,20 @@ import { esquecerConfig } from "@/lib/config";
 import { formatUsd } from "@/lib/format";
 import { ordenaParaCelular, pertoDoFim } from "@/lib/mobile";
 import { ativarPush, desativarPush, estadoPush, TEXTO_PUSH, type EstadoPush } from "@/lib/push";
-import { decidivel, decideLote, ehVirar, ordena, RISCO, textoResumo, type ResultadoItem } from "@/lib/queue";
-import { CartaoVirarOrquestradora } from "./CartaoVirarOrquestradora";
-import { CartaoTrocaSessao } from "./CartaoTrocaSessao";
+import { ordena } from "@/lib/queue";
 import { apagarRascunho, envioEmCurso, gravarRascunho, lerRascunho } from "@/lib/rascunho";
-import { destinoDaRotacao, ehTroca, erroDaTroca, moverRascunho, registrarContinuacao, type Continuacao } from "@/lib/troca";
-import { acompanhando, esperandoSegundoPlano, ROTULO_SEGUNDO_PLANO, rotuloAcompanhando, STATUS_TEXT, STATUS_TOKEN } from "@/lib/sessions";
+import { destinoDaRotacao, moverRascunho } from "@/lib/troca";
+import { sessoesEsperando, acompanhando, esperandoSegundoPlano, ROTULO_SEGUNDO_PLANO, rotuloAcompanhando, STATUS_TEXT, STATUS_TOKEN } from "@/lib/sessions";
 import { registrarServiceWorker } from "@/lib/pwa";
 import { useQueue } from "@/hooks/useQueue";
 import { useSessions } from "@/hooks/useSessions";
 import { useToday } from "@/hooks/useCost";
-import { RiscoBadge, horaSP } from "./QueueView";
+import { FaixaPedidos } from "./FaixaPedidos";
+import { pedidosDaFaixa } from "@/lib/pedidosDestino";
 import { ChatView, type ChatViewProps } from "./chat/ChatView";
-import { PedidoDeCredencial } from "./chat/CartaoCredencial";
-import { ehCredencial } from "@/lib/credencial";
 import { ArtifactsProvider, useArtifacts } from "./artifacts/ArtifactsProvider";
 import { PainelArtifact } from "./artifacts/PainelArtifact";
-import { Badge, Button } from "./ui";
+import { Button } from "./ui";
 import { Tour } from "./Tour";
 import { FaixasSaude } from "./FaixasSaude";
 import { FaixaVersaoNova } from "./FaixaVersaoNova";
@@ -36,10 +34,25 @@ import { useTour } from "@/hooks/useTour";
 import { PASSOS_CELULAR } from "@/lib/tour";
 
 const COR_PONTO = { run: "bg-run", wait: "bg-wait", idle: "bg-muted-foreground", done: "bg-muted-foreground/50" } as const;
-const CHAT_POLL_MS = 4000;
+/** Plano 246: a conversa é relida quando chega evento da sessão aberta; este poll lento é só a rede de segurança se o evento se perder. */
+export const CHAT_POLL_MS = 60_000;
+
+/** Id da sessão a que o evento se refere, quando ele indica que a conversa pode ter mudado. */
+export function sessaoDoEventoDeConversa(e: PodiumEvent): string | null {
+  switch (e.type) {
+    case "session.created":
+    case "session.updated":
+      return e.data.id;
+    case "session.status":
+    case "cost.updated":
+      return e.data.session_id;
+    default:
+      return null;
+  }
+}
 const ALVO = "min-h-[44px]"; // alvo de toque mínimo (DESIGN.md)
 
-type Aba = "sessoes" | "fila" | "esforcos" | "funcionarios" | "conta";
+type Aba = "sessoes" | "funcionarios" | "conta";
 
 /**
  * Layout do celular (PWA pareado): lista de sessões com "precisa de você" primeiro, fila com aprovação, chat
@@ -65,21 +78,24 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
   const queue = useQueue(cfg);
   const esforcos = useEsforcos(cfg);
   const funcionarios = useFuncionarios(cfg); // plano 68
+  const inbox = useInboxAgentes(api); // plano 155
+  const [subAgentes, setSubAgentes] = useState<"inbox" | "agentes">("inbox"); // a inbox é a entrada da aba de agentes
   const abertaRef = useRef<string | null>(null);
-  const [continuacoes, setContinuacoes] = useState<Record<string, Continuacao>>({}); // plano 22: sessão nova → de onde ela continua
+  const [sinalConversa, setSinalConversa] = useState(0);
   const { map, state, message, reload } = useSessions(cfg, undefined, {
     onEvent: (e) => {
       store.onEvent(e);
+      if (sessaoDoEventoDeConversa(e) === abertaRef.current && abertaRef.current) setSinalConversa((n) => n + 1);
       queue.onEvent(e);
       esforcos.onEvent(e);
       funcionarios.onEvent(e);
-      // Plano 22: troca automática no teto de contexto: guarda de onde a nova veio, leva o texto não enviado e segue para a nova (só quem estava com a antiga aberta)
-      setContinuacoes((c) => registrarContinuacao(c, e));
+      // Plano 22: troca automática no teto de contexto: leva o texto não enviado e segue para a nova (só quem estava com a antiga aberta)
       moverRascunho(e, lerRascunho, gravarRascunho, apagarRascunho, envioEmCurso);
       const destino = destinoDaRotacao(e, abertaRef.current);
       if (destino) void reload().then(() => { setAba("sessoes"); setAberta(destino); });
     },
     onReconnect: () => {
+      setSinalConversa((n) => n + 1); // evento perdido durante a queda: relê a conversa aberta
       store.onReconnect();
       void queue.reload();
       void esforcos.reload();
@@ -93,10 +109,12 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
   const [aba, setAba] = useState<Aba>("sessoes");
   const [aberta, setAberta] = useState<string | null>(null);
   const sessoes = useMemo(() => ordenaParaCelular(map), [map]);
-  const esperando = queue.fila.pendentes.length;
+  const esperandoDono = useMemo(() => sessoesEsperando(map, queue.fila.pendentes).length, [map, queue.fila.pendentes]); // plano 175: o número no item Sessões
+  const faixaTopo = pedidosDaFaixa(queue.fila.pendentes, map, null);
   const filaDoChat = useMemo(() => ({ pendentes: queue.fila.pendentes, decididos: queue.fila.decididos, onDecidido: queue.decidido }), [queue.fila, queue.decidido]);
   abertaRef.current = aberta;
   const sessao = aberta ? map[aberta] : undefined;
+  const faixaSessao = sessao ? pedidosDaFaixa(queue.fila.pendentes, map, sessao.id) : [];
   const emChat = aba === "sessoes" && sessao?.mode === "chat"; // plano 67E: sessão em chat usa os componentes do chat (a de terminal segue com o texto do transcript)
   const [focoPush, setFocoPush] = useState<{ id: string; n: number } | null>(null); // sessão aberta pelo aviso "Precisa de você": rola até o cartão pendente
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
@@ -113,8 +131,8 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
   const tour = useTour(state === "ok" && aba === "sessoes" && !sessao); // plano 74: uma vez por aparelho, com a lista de sessões à frente
   const semConexao = !online || state === "fora_do_ar";
 
-  // Plano 67E: o aviso do push abre `/#fila` (ou `/#esforcos`). Com a fila carregada, vai direto à sessão em chat do pedido mais recente
-  // (o cartão de decisão está lá, e a conversa rola até ele); sem sessão em chat (ou sem pedido), cai na aba Fila.
+  // Plano 175: o aviso do push abre `/#sessao=<id>` (a sessão que espera o dono). `#fila`/`#esforcos` (avisos antigos já entregues)
+  // abrem a sessão do pedido mais recente; sem sessão, ficam na lista (onde as pendências sem sessão aparecem no topo).
   const [rotaPush, setRotaPush] = useState(() => lerRotaPush());
   useEffect(() => {
     const ouvir = () => {
@@ -127,22 +145,11 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
   }, [queue.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!rotaPush) return;
-    if (rotaPush === "#esforcos") {
-      setAba("esforcos");
-      setAberta(null);
-    } else {
-      if (queue.carga === "carregando" || state === "carregando") return; // espera a fila e as sessões chegarem
-      const pendentes = ordena(queue.fila.pendentes);
-      const alvo = [...pendentes].reverse().find((it) => map[it.session_id]?.mode === "chat" && decidivel(it) && !ehCredencial(it)); // credencial: o cartão fica na Fila
-      if (alvo) {
-        setAba("sessoes");
-        setAberta(alvo.session_id);
-        setFocoPush((f) => ({ id: alvo.session_id, n: (f?.n ?? 0) + 1 })); // n novo a cada aviso: o 2º push com a sessão já aberta rola de novo
-      } else {
-        setAba("fila");
-        setAberta(null);
-      }
-    }
+    if (queue.carga === "carregando" || state === "carregando") return; // espera a fila e as sessões chegarem
+    const alvo = alvoDoPush(rotaPush, queue.fila.pendentes, map);
+    setAba("sessoes");
+    setAberta(alvo);
+    if (alvo) setFocoPush((f) => ({ id: alvo, n: (f?.n ?? 0) + 1 })); // n novo a cada aviso: o 2º push com a sessão já aberta rola de novo
     history.replaceState(history.state, "", location.pathname + location.search); // o hash serviu: reabrir o app não repete
     setRotaPush("");
   }, [rotaPush, queue.carga, queue.fila.pendentes, state, map]);
@@ -167,7 +174,7 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
       <FaixasSaude faixas={saudeDaemon} className="mx-4 mb-2" />
       <FaixaVersaoNova className="mx-4 mb-2" />
       {semConexao && (
-        <div role="status" data-testid="sem-conexao" className="mx-4 mb-2 rounded-2xl border border-wait/50 bg-wait/10 px-3 py-2 text-wait-text">
+        <div role="status" data-testid="sem-conexao" className="mx-4 mb-2 rounded-2xl border border-aviso-borda bg-aviso px-3 py-2 text-aviso-texto">
           Sem conexão com o Mac. O que aparece aqui pode estar desatualizado; ele atualiza sozinho quando voltar.
         </div>
       )}
@@ -185,40 +192,46 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
       {state === "fora_do_ar" && !semConexao && message && <p className="px-4 text-muted-foreground">{message}</p>}
 
       <main data-tour="m-lista" className={cn("min-h-0 flex-1", emChat ? "flex flex-col overflow-hidden" : "overflow-y-auto px-4 pb-3")}>
+        {aba === "sessoes" && !sessao && <FaixaPedidos topo cfg={cfg} itens={faixaTopo} sessao="" onDecidido={queue.decidido} celular />}
         {aba === "sessoes" && !sessao && <ListaSessoes sessoes={sessoes} onAbrir={setAberta} />}
         {emChat && sessao && (
           <ChatMovel
             key={sessao.id}
             cfg={cfg}
             sessao={sessao}
-            esperando={esperando}
             fila={filaDoChat}
             irAoPendente={focoPush?.id === sessao.id ? focoPush.n : 0}
             esforcos={{ lista: esforcos.lista, onAtualizado: esforcos.atualizado, onReload: () => void esforcos.reload() }}
-            continuou={continuacoes[sessao.id] ? { tituloAntiga: map[continuacoes[sessao.id]!.antigaId]?.title, onAbrirAntiga: map[continuacoes[sessao.id]!.antigaId] ? () => { setAba("sessoes"); setAberta(continuacoes[sessao.id]!.antigaId); } : undefined } : undefined}
             onVoltar={() => { setAberta(null); setFocoPush(null); }}
-            onAbrirFila={() => { setAba("fila"); setAberta(null); setFocoPush(null); }}
           />
         )}
-        {aba === "sessoes" && sessao && !emChat && <Chat key={sessao.id} api={api} sessao={sessao} onVoltar={() => setAberta(null)} semConexao={semConexao} />}
-        {aba === "fila" && <Fila queue={queue} map={map} api={api} onAbrir={(id) => { setAberta(id); setAba("sessoes"); }} />}
-        {aba === "esforcos" && (
-          <EsforcosView lista={esforcos.lista} carga={esforcos.carga} message={esforcos.message} api={api} onAtualizado={esforcos.atualizado} onReload={() => void esforcos.reload()} toque />
-        )}
+        {aba === "sessoes" && sessao && !emChat && <FaixaPedidos cfg={cfg} itens={faixaSessao} sessao={sessao.title} onDecidido={queue.decidido} celular />}
+        {aba === "sessoes" && sessao && !emChat && <Chat key={sessao.id} api={api} sessao={sessao} sinal={sinalConversa} onVoltar={() => setAberta(null)} semConexao={semConexao} />}
         {aba === "funcionarios" && (
+          <>
+            <div role="tablist" aria-label="Agentes" className="grid grid-cols-2 gap-1 p-2">
+              {(["inbox", "agentes"] as const).map((s) => (
+                <button key={s} type="button" role="tab" aria-selected={subAgentes === s} onClick={() => setSubAgentes(s)} className={cn(ALVO, "rounded-md text-sm font-medium", subAgentes === s ? "bg-muted text-foreground" : "text-muted-foreground")}>
+                  {s === "inbox" ? "Inbox" : "Agentes"}
+                </button>
+              ))}
+            </div>
+            {subAgentes === "inbox" ? (
+              <InboxAgentes itens={inbox.itens} carga={inbox.carga} message={inbox.message} api={api} onReload={() => void inbox.reload()} celular />
+            ) : (
           <FuncionariosView lista={funcionarios.lista} resumo={funcionarios.resumo} carga={funcionarios.carga} message={funcionarios.message} tick={funcionarios.tick} api={api} onAtualizado={funcionarios.atualizado} onReload={() => void funcionarios.reload()} celular />
+            )}
+          </>
         )}
         {aba === "conta" && <Conta api={api} onEsquecer={onEsquecer} onRefazerTour={() => { setAba("sessoes"); setAberta(null); tour.abrir(); }} />}
       </main>
 
       {!emChat && (
-      <nav aria-label="Seções" data-tour="m-secoes" className="grid grid-cols-5 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Seções" data-tour="m-secoes" className="grid grid-cols-3 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
         {(
           [
             ["sessoes", "Sessões"],
-            ["fila", "Fila"],
-            ["esforcos", "Esforços"],
-            ["funcionarios", "Funcionários"],
+            ["funcionarios", "Agentes"],
             ["conta", "Aparelho"],
           ] as const
         ).map(([id, rotulo]) => (
@@ -226,19 +239,19 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
             key={id}
             type="button"
             aria-current={aba === id ? "page" : undefined}
-            data-tour={id === "fila" ? "m-fila" : id === "conta" ? "m-aparelho" : undefined}
+            data-tour={id === "conta" ? "m-aparelho" : undefined}
             onClick={() => { setAba(id); if (id !== "sessoes") setAberta(null); }}
             className={cn("relative min-h-[56px] px-0.5 text-[13px] font-medium", aba === id ? "text-foreground" : "text-muted-foreground")}
           >
             {rotulo}
-            {id === "esforcos" && esforcos.esperando > 0 && (
-              <span data-testid="contagem-esforcos" aria-label={`${esforcos.esperando} esperando`} className="ml-1.5 inline-grid min-w-[20px] place-items-center rounded-full bg-wait px-1.5 text-[11px] font-semibold text-primary-foreground">
-                {esforcos.esperando}
+            {id === "sessoes" && esperandoDono > 0 && (
+              <span data-testid="contagem-sessoes" aria-label={`${esperandoDono} ${esperandoDono === 1 ? "sessão espera" : "sessões esperam"} você`} className="ml-1.5 inline-grid min-w-[20px] place-items-center rounded-full bg-muted px-1.5 text-[11px] font-semibold text-foreground">
+                {esperandoDono > 99 ? "99+" : esperandoDono}
               </span>
             )}
-            {id === "fila" && esperando > 0 && (
-              <span data-testid="contagem-fila" aria-label={`${esperando} esperando`} className="ml-1.5 inline-grid min-w-[20px] place-items-center rounded-full bg-wait px-1.5 text-[11px] font-semibold text-primary-foreground">
-                {esperando > 99 ? "99+" : esperando}
+            {id === "funcionarios" && inbox.pendentes > 0 && (
+              <span data-testid="contagem-agentes" aria-label={`${inbox.pendentes} esperando`} className="ml-1.5 inline-grid min-w-[20px] place-items-center rounded-full bg-wait px-1.5 text-[11px] font-semibold text-primary-foreground">
+                {inbox.pendentes > 99 ? "99+" : inbox.pendentes}
               </span>
             )}
           </button>
@@ -250,10 +263,18 @@ function MobileShellInterno({ cfg, onEsquecer = () => location.reload() }: { cfg
   );
 }
 
-/** `#fila` / `#esforcos` (as URLs fixas do aviso push); qualquer outra coisa não é do push. */
+/** `#sessao=<id>` (aviso push, plano 175) ou `#fila`/`#esforcos` (avisos antigos); qualquer outra coisa não é do push. */
 function lerRotaPush(): string {
   const h = typeof location === "undefined" ? "" : location.hash;
-  return h === "#fila" || h === "#esforcos" ? h : "";
+  return h === "#fila" || h === "#esforcos" || /^#sessao=[0-9a-f-]+$/.test(h) ? h : "";
+}
+
+/** A sessão que o aviso abre: a do id do link (se existe); no link antigo, a do pedido pendente mais recente; senão nenhuma (lista). */
+export function alvoDoPush(rota: string, pendentes: QueueItem[], map: Record<string, Session>): string | null {
+  const m = /^#sessao=([0-9a-f-]+)$/.exec(rota);
+  if (m) return map[m[1]] ? m[1] : null;
+  const alvo = [...ordena(pendentes)].reverse().find((it) => !!map[it.session_id]);
+  return alvo ? alvo.session_id : null;
 }
 
 function PontoStatus({ s }: { s: Session }) {
@@ -274,7 +295,7 @@ function ListaSessoes({ sessoes, onAbrir }: { sessoes: Session[]; onAbrir: (id: 
           <button
             type="button"
             onClick={() => onAbrir(s.id)}
-            className={cn("flex w-full min-h-[64px] flex-col gap-1 rounded-2xl border bg-card p-3 text-left", s.status === "precisa_voce" ? "border-wait/70" : "border-border")}
+            className={cn("flex w-full min-h-[64px] flex-col gap-1 rounded-2xl bg-superficie-2 p-3 text-left", s.status === "precisa_voce" && "ring-1 ring-wait/70")}
           >
             <span className="break-words font-medium">{s.title}</span>
             <span className="flex flex-wrap items-center gap-x-3 text-[12px] text-muted-foreground">
@@ -292,17 +313,14 @@ function ListaSessoes({ sessoes, onAbrir }: { sessoes: Session[]; onAbrir: (id: 
  * Sessão em modo chat no celular (plano 67E): os mesmos componentes do chat do Mac (mensagens, ferramentas recolhidas, cartões de
  * decisão, compositor), numa coluna só; o artifact grande abre numa folha em tela cheia. O terminal de reserva só existe no Mac.
  */
-function ChatMovel({ cfg, sessao, esperando, fila, irAoPendente, esforcos, continuou, onVoltar, onAbrirFila }: {
+function ChatMovel({ cfg, sessao, fila, irAoPendente, esforcos, onVoltar }: {
   cfg: DaemonConfig;
   sessao: Session;
-  esperando: number;
   /** Plano 41: a fila do app; o chat mostra os pedidos desta sessão como cartão (o mesmo item da aba Fila). */
   fila: ChatViewProps["fila"];
   irAoPendente: number;
   esforcos: { lista: Esforco[]; onAtualizado: (e: Esforco) => void; onReload: () => void };
-  continuou?: { tituloAntiga?: string; onAbrirAntiga?: () => void };
   onVoltar: () => void;
-  onAbrirFila: () => void;
 }) {
   return (
     <section aria-label={`Conversa de ${sessao.title}`} data-testid="chat-movel" className="flex h-full min-h-0 flex-1 flex-col">
@@ -314,13 +332,8 @@ function ChatMovel({ cfg, sessao, esperando, fila, irAoPendente, esforcos, conti
           <p className="truncate font-medium">{sessao.title}</p>
           <p className="text-[12px] text-muted-foreground"><PontoStatus s={sessao} /></p>
         </div>
-        {esperando > 0 && (
-          <Button className={ALVO} onClick={onAbrirFila} aria-label={`Abrir a fila: ${esperando} esperando`}>
-            Fila {esperando > 99 ? "99+" : esperando}
-          </Button>
-        )}
       </div>
-      <ChatView cfg={cfg} session={sessao} celular fila={fila} irAoPendente={irAoPendente} onAbrirFila={onAbrirFila} esforcos={esforcos} continuou={continuou} />
+      <ChatView cfg={cfg} session={sessao} celular fila={fila} irAoPendente={irAoPendente} esforcos={esforcos} />
       <FolhaArtifact cfg={cfg} sessionId={sessao.id} />
     </section>
   );
@@ -364,7 +377,7 @@ function falha(e: unknown, padrao: string): string {
   return (e as Error)?.message || padrao;
 }
 
-function Chat({ api, sessao, onVoltar, semConexao }: { api: Api; sessao: Session; onVoltar: () => void; semConexao: boolean }) {
+function Chat({ api, sessao, sinal, onVoltar, semConexao }: { api: Api; sessao: Session; sinal: number; onVoltar: () => void; semConexao: boolean }) {
   const [texto, setTexto] = useState("");
   const [trunc, setTrunc] = useState(false);
   const [erro, setErro] = useState("");
@@ -388,13 +401,21 @@ function Chat({ api, sessao, onVoltar, semConexao }: { api: Api; sessao: Session
     }
   }, [api, sessao.id]);
 
+  const primeiro = useRef(true);
   useEffect(() => {
-    void ler();
+    // monta e a cada evento da sessão (sinal): relê; parada com a página oculta, volta a ler ao reaparecer
+    if (document.visibilityState !== "hidden" || primeiro.current) void ler();
+    primeiro.current = false;
+  }, [ler, sinal]);
+
+  useEffect(() => {
     if (encerrada) return;
     const t = setInterval(() => {
       if (document.visibilityState !== "hidden") void ler();
     }, CHAT_POLL_MS);
-    return () => clearInterval(t);
+    const volta = () => { if (document.visibilityState === "visible") void ler(); };
+    document.addEventListener("visibilitychange", volta);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", volta); };
   }, [ler, encerrada]);
 
   useEffect(() => {
@@ -477,114 +498,6 @@ function Chat({ api, sessao, onVoltar, semConexao }: { api: Api; sessao: Session
         </form>
       )}
     </section>
-  );
-}
-
-function motivoDaFalha(r: ResultadoItem[]): string {
-  const f = r.find((x) => !x.ok);
-  return f && !f.ok ? f.mensagem : "";
-}
-
-function Fila({ queue, map, api, onAbrir }: { queue: ReturnType<typeof useQueue>; map: Record<string, Session>; api: Pick<Api, "decideQueue" | "getRotacao">; onAbrir: (id: string) => void }) {
-  const [ocupado, setOcupado] = useState<string | null>(null);
-  const [confirmar, setConfirmar] = useState<string | null>(null); // risco alto: segundo toque
-  const [aviso, setAviso] = useState("");
-  const itens = ordena(queue.fila.pendentes);
-
-  async function decidir(it: QueueItem, decision: "aprovar" | "negar") {
-    if (ocupado) return;
-    if (decision === "aprovar" && it.risk === "alto" && confirmar !== it.id) {
-      setConfirmar(it.id);
-      return;
-    }
-    setOcupado(it.id);
-    setAviso("");
-    const r = await decideLote(api, [it.id], decision);
-    for (const x of r.resultados) if (x.ok) queue.decidido(x.item);
-    setAviso(r.falhas && ehTroca(it) ? erroDaTroca(motivoDaFalha(r.resultados)) : r.falhas || r.jaDecididos ? textoResumo(r, decision) : "");
-    setConfirmar(null);
-    setOcupado(null);
-    if (r.jaDecididos) void queue.reload();
-  }
-
-  if (queue.carga === "erro")
-    return (
-      <div role="alert" className="flex flex-col gap-2 rounded-2xl border border-err/50 bg-err/10 p-3 text-err">
-        <span>{queue.message}</span>
-        <Button className={ALVO} onClick={() => void queue.reload()}>
-          Tentar de novo
-        </Button>
-      </div>
-    );
-  if (queue.carga === "carregando") return <p className="text-muted-foreground">Carregando a fila…</p>;
-  if (itens.length === 0) return <p data-testid="fila-vazia" className="rounded-2xl border border-dashed border-border p-4 text-center text-muted-foreground">Nada esperando por você.</p>;
-  return (
-    <div className="flex flex-col gap-2">
-      {aviso && <p role="status" className="rounded-2xl border border-border bg-muted px-3 py-2">{aviso}</p>}
-      <ul aria-label="Pedidos esperando" className="flex flex-col gap-2">
-        {itens.map((it) => {
-          const s = map[it.session_id];
-          const pode = decidivel(it);
-          return (
-            <li key={it.id} data-testid="item-fila" className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {ehVirar(it) ? <Badge>Pedido para virar orquestradora</Badge> : ehTroca(it) ? <Badge>Troca de sessão</Badge> : ehCredencial(it) ? <Badge>Pedido de credencial</Badge> : <RiscoBadge risk={it.risk} />}
-                <Badge>{horaSP(it.created_at)}</Badge>
-                {s && (
-                  <button type="button" onClick={() => onAbrir(s.id)} className="min-h-[44px] min-w-0 truncate text-left text-muted-foreground underline">
-                    {s.title}
-                  </button>
-                )}
-              </div>
-              {ehVirar(it) ? (
-                <CartaoVirarOrquestradora
-                  grande
-                  item={it}
-                  sessao={s?.title ?? "Sessão desconhecida"}
-                  ocupado={ocupado !== null}
-                  venceAs={it.expires_at ? horaSP(it.expires_at) : undefined}
-                  onDecidir={(d) => void decidir(it, d)}
-                />
-              ) : ehTroca(it) ? (
-                <CartaoTrocaSessao
-                  grande
-                  item={it}
-                  sessao={s?.title ?? "Sessão desconhecida"}
-                  tokens={s?.context_tokens}
-                  ocupado={ocupado !== null}
-                  carregaResumo={(id) => api.getRotacao(id)}
-                  onDecidir={(d) => void decidir(it, d)}
-                />
-              ) : ehCredencial(it) ? (
-                // no celular só dá para recusar: o valor se digita no app do Mac (o token do celular não grava credencial)
-                <PedidoDeCredencial item={it} grande recusar={(id) => api.decideQueue(id, "negar")} onDecidido={queue.decidido} />
-              ) : (
-                <>
-                <p aria-label="Comando exato" className="whitespace-pre-wrap break-words rounded-xl bg-muted p-2 font-mono text-[13px]">{it.command}</p>
-                {it.preview && <p aria-label="Prévia do efeito" className="whitespace-pre-wrap break-words text-[13px] text-muted-foreground">{it.preview}</p>}
-                {!pode ? (
-                  <p className="text-muted-foreground">Esta pergunta só se responde no terminal da sessão.</p>
-                ) : confirmar === it.id ? (
-                  <div role="group" aria-label="Confirmar risco alto" className="flex flex-col gap-2 rounded-2xl border border-err/60 bg-err/10 p-2">
-                    <p className="text-err">{RISCO.alto.rotulo}: {RISCO.alto.explicacao} Aprovar mesmo assim?</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button className={ALVO} onClick={() => setConfirmar(null)}>Cancelar</Button>
-                      <Button variant="danger" className={ALVO} carregando={ocupado === it.id} onClick={() => void decidir(it, "aprovar")}>Sim, aprovar</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button className={ALVO} disabled={ocupado !== null} onClick={() => void decidir(it, "negar")}>Negar</Button>
-                    <Button variant="primary" className={ALVO} disabled={ocupado !== null} carregando={ocupado === it.id} onClick={() => void decidir(it, "aprovar")}>Aprovar</Button>
-                  </div>
-                )}
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }
 

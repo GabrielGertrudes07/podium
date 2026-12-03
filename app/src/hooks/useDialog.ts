@@ -1,5 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 
+/** Pilha de diálogos abertos (plano 228, B8): só o de cima trata Esc e Tab; o outro espera ele fechar. */
+const pilha: symbol[] = [];
+
 /**
  * Comportamento de diálogo modal: foco entra no primeiro alvo, Tab não sai da caixa, Esc fecha (salvo `bloqueado`)
  * e o foco volta a quem abriu. `onClose` vem do pai e muda a cada render: fica em ref para o foco e o listener
@@ -12,9 +15,12 @@ export function useDialog(caixa: RefObject<HTMLElement | null>, onClose: () => v
   travado.current = bloqueado;
 
   useEffect(() => {
+    const id = Symbol("dialogo");
+    pilha.push(id);
     const abriu = document.activeElement as HTMLElement | null;
     (primeiroAlvo?.current ?? caixa.current?.querySelector<HTMLElement>("button:not([disabled]), input, select, textarea"))?.focus();
     const tecla = (e: KeyboardEvent) => {
+      if (pilha[pilha.length - 1] !== id) return; // há outro diálogo por cima: a tecla é dele
       if (e.defaultPrevented) return; // um campo interno (autocompletar da pasta) já tratou a tecla
       if (e.key === "Escape" && !travado.current) {
         e.stopPropagation();
@@ -37,6 +43,8 @@ export function useDialog(caixa: RefObject<HTMLElement | null>, onClose: () => v
     window.addEventListener("keydown", tecla);
     return () => {
       window.removeEventListener("keydown", tecla);
+      const pos = pilha.indexOf(id);
+      if (pos >= 0) pilha.splice(pos, 1);
       abriu?.focus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

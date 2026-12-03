@@ -113,7 +113,7 @@ func TestHookMortoPeloTerminalFechaComoTerminal(t *testing.T) {
 	if _, err := e.svc.Decide(context.Background(), it.ID, api.DecisaoAprovar); !errors.Is(err, ErrHookGone) {
 		t.Fatalf("sem hook, decidir deve ser conflito: %v", err)
 	}
-	if err := hook.Send(context.Background(), sock, e.sid, "PostToolUse", strings.NewReader(`{}`)); err != nil {
+	if err := hook.Send(context.Background(), sock, e.sid, "PostToolUse", bytes.NewReader(payload("Bash", map[string]any{"command": "touch t.txt"}))); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := e.svc.Get(context.Background(), it.ID)

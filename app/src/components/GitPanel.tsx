@@ -5,6 +5,8 @@ import { GitBadges } from "./GitBadges";
 import { selosDeGit } from "@/lib/git";
 import { WorktreeRemoveDialog } from "./WorktreeRemoveDialog";
 import { Button } from "./ui";
+import { DeployCartao } from "./DeployCartao";
+import { useIntervaloVisivel } from "@/hooks/useIntervaloVisivel";
 
 const REFRESH_MS = 30_000; // o daemon guarda o git por até 30 s; perguntar mais seguido não traz nada novo
 
@@ -38,25 +40,32 @@ export function GitPanel({ cfg, session, onChanged, onAbrirPR }: { cfg: DaemonCo
     setDetalhe(null);
     setEstado("carregando");
     void ler();
-    const t = setInterval(() => void ler(), REFRESH_MS);
     return () => {
       vivo.current = false;
-      clearInterval(t);
     };
   }, [ler, status]);
+  useIntervaloVisivel(() => void ler(), REFRESH_MS);
 
   // Enquanto o detalhe não chega (ou falha), vale o git que veio na lista: nunca some o que já se sabia.
   const git = detalhe?.git ?? session.git ?? null;
+  // Plano 181: o cartão de deploy vive junto do git (o botão depende do PR mergeado) e aparece mesmo quando a faixa de git some.
+  const cartao = <DeployCartao cfg={cfg} sessionId={id} git={git} encerrada={status === "encerrada"} />;
   const resolvido = estado === "ok" && detalhe !== null;
-  if (resolvido && !git) return null; // pasta fora de repositório git: nada a mostrar
+  if (resolvido && !git) return cartao; // pasta fora de repositório git: nada a mostrar
   if (!resolvido && !git && estado === "carregando") {
-    return <p role="status" data-testid="git-carregando" className="border-b border-border px-5 py-1.5 text-[12px] text-muted-foreground">Lendo git…</p>;
+    return (
+      <>
+        <p role="status" data-testid="git-carregando" className="border-b border-border px-5 py-1.5 text-[12px] text-muted-foreground">Lendo git…</p>
+        {cartao}
+      </>
+    );
   }
   // Plano 65: branch e "sem commit" saíram da vista (ficam no hover do título e nos Detalhes do ⋯). Sem o que mostrar (PR, ↑↓, worktree,
   // git parcial, erro ou botão de remover), a faixa some e o olho fica no título.
-  const OMITIR = ["branch", "sujo"] as const;
-  if (selosDeGit(git, false, OMITIR).length === 0 && estado !== "erro" && !git?.worktree) return null;
+  const OMITIR = ["branch", "sujo", "ahead"] as const;
+  if (selosDeGit(git, false, OMITIR).length === 0 && estado !== "erro" && !git?.worktree) return cartao; // plano 269: sem "Ver diff" e sem ↑N, a faixa só existe para PR, worktree, erro ou git parcial (o diff está no ⋯)
   return (
+    <>
     <div data-testid="git-painel" className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-1.5 text-[12px]">
       <GitBadges git={git} omitir={OMITIR} onAbrirPR={onAbrirPR && git?.pr ? () => onAbrirPR(git.pr!.url) : undefined} />
       {estado === "erro" && (
@@ -65,7 +74,7 @@ export function GitPanel({ cfg, session, onChanged, onAbrirPR }: { cfg: DaemonCo
           <Button variant="ghost" className="!px-2 !py-0.5" onClick={() => void ler()}>Tentar de novo</Button>
         </span>
       )}
-      {git?.degradado && <span data-testid="git-degradado" className="text-wait-text">{git.degradado}</span>}
+      {git?.degradado && <span data-testid="git-degradado" className="text-aviso-texto">{git.degradado}</span>}
       <span className="flex-1" />
       {git?.worktree && (
         <Button className="min-h-[32px]" onClick={() => setRemovendo(true)}>Remover worktree</Button>
@@ -82,5 +91,7 @@ export function GitPanel({ cfg, session, onChanged, onAbrirPR }: { cfg: DaemonCo
         />
       )}
     </div>
+    {cartao}
+    </>
   );
 }

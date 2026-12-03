@@ -123,12 +123,15 @@ describe("Modal: clique no fundo", () => {
     await userEvent.click(screen.getByRole("dialog"));
     expect(fechar).not.toHaveBeenCalled();
   });
-  it("sem backdrop-filter (o dono teve lag) e com sombra suave", () => {
+  it("sem backdrop-filter (o dono teve lag), com fundo escuro, borda e sombra forte", () => {
     render(<Exemplo />);
     const fundo = screen.getByTestId("modal-fundo");
     expect(fundo.className).not.toMatch(/backdrop/);
     expect(screen.getByRole("dialog").className).not.toMatch(/backdrop|blur/);
-    expect(screen.getByRole("dialog").className).toContain("shadow-lg");
+    // plano 280: foco na janela = fundo escuro, borda sutil e sombra forte (sem blur)
+    expect(fundo.className).toContain("bg-black/65");
+    expect(screen.getByRole("dialog").className).toContain("border-border");
+    expect(screen.getByRole("dialog").className).toContain("shadow-[0_28px_80px");
   });
 });
 

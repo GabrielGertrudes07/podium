@@ -582,7 +582,7 @@ func (r *ChatRunner) broadcastLocked(ev api.ChatEvent) {
 	}
 }
 
-// drainQueueLocked roda quando o turno fecha, ainda sob o lock: as pendentes viram UMA mensagem (textos em ordem, separados por
+// drainQueueLocked roda quando o turno fecha, ainda sob o lock: as pendentes viram UMA mensagem para o agente e um evento de histórico por pendente (textos em ordem, separados por
 // linha em branco; imagens na ordem) e o turno seguinte abre aqui mesmo, antes de soltar o lock, para uma mensagem nova não
 // furar a fila. Devolve o content a escrever no stdin (fora do lock) ou nil se não havia fila.
 func (r *ChatRunner) drainQueueLocked() []map[string]any {
@@ -603,17 +603,27 @@ func (r *ChatRunner) drainQueueLocked() []map[string]any {
 	var partes []string
 	var imgs []imgBlock
 	ids := make([]string, 0, len(r.queue))
+	var porMensagem [][]api.ChatBlock // plano 167: cada pendente vira um evento (uma bolha) no histórico; ao agente vai UMA mensagem
 	for _, p := range r.queue {
-		if t := strings.TrimSpace(p.text); t != "" {
+		t := strings.TrimSpace(p.text)
+		if t != "" {
 			partes = append(partes, t)
 		}
 		imgs = append(imgs, p.blocks...)
 		ids = append(ids, p.id)
+		if _, bl := conteudoMensagem(t, p.blocks); len(bl) > 0 {
+			porMensagem = append(porMensagem, bl)
+		}
 	}
 	r.queue = nil
 	content, apiBlocks := conteudoMensagem(strings.Join(partes, "\n\n"), imgs)
 	r.beginTurnLocked()
-	r.emitLocked(api.ChatEvent{Kind: api.ChatMessage, Role: "user", Blocks: apiBlocks})
+	if len(porMensagem) == 0 {
+		porMensagem = [][]api.ChatBlock{apiBlocks}
+	}
+	for _, bl := range porMensagem {
+		r.emitLocked(api.ChatEvent{Kind: api.ChatMessage, Role: "user", Blocks: bl})
+	}
 	r.emitQueueLocked(api.QueueSent, ids...)
 	return content
 }

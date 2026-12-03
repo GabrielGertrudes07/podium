@@ -36,7 +36,7 @@ interface Execucao {
 async function subir(): Promise<Execucao> {
   const dados = join(tmp, "dados");
   const addr = `127.0.0.1:${await freePort()}`; // nunca a 7420 do dono
-  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
+  const daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;
@@ -45,10 +45,15 @@ async function subir(): Promise<Execucao> {
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  const app = await electron.launch({
+  const app = await electron
+    .launch({
     args: [appDir, `--user-data-dir=${join(tmp, "userdata")}`],
     env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: dados, PODIUM_FAKE: "1" },
-  });
+  })
+    .catch((e) => {
+      daemon.kill("SIGTERM"); // falha na subida não deixa o fake órfão (pelo PID)
+      throw e;
+    });
   return { daemon, app, page: await semTour(await app.firstWindow()) };
 }
 
@@ -124,6 +129,15 @@ test("a prévia roda isolada: a sonda não lê token, storage, janela do app nem
   }
 });
 
+/** Plano 171: em painel estreito, Expandir/Recolher vão para o menu "Mais ações"; em largo é o botão direto. */
+async function acaoDoPainel(page: Page, nome: string) {
+  // o painel muda de largura (e de "estreito") logo depois de expandir/recolher: dá uma chance ao botão direto antes do menu
+  const direto = await page.getByRole("button", { name: nome }).click({ timeout: 3_000 }).then(() => true, () => false);
+  if (direto) return;
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: nome }).click();
+}
+
 test("híbrido: pequeno inline, grande no painel que abre sozinho uma vez, expande, mostra versões e fecha", async () => {
   const e = await subir();
   const { page } = e;
@@ -140,12 +154,13 @@ test("híbrido: pequeno inline, grande no painel que abre sozinho uma vez, expan
     await expect(painel).toBeVisible();
     await expect(page.frameLocator('[data-testid="painel-artifact"] iframe').locator("#titulo")).toContainText("Tela de login v", { timeout: 15_000 });
     await expect(page.getByTestId("artifact-versao")).toBeVisible(); // v1 e v2
-    await expect(page.getByRole("tab", { name: "tela-login.html" })).toBeVisible();
+    // plano 171: com um artifact só, não há faixa de abas; o nome vem no cabeçalho do painel
+    await expect(page.getByTestId("artifact-nome")).toContainText("tela-login.html");
 
     // expandir e recolher
-    await page.getByRole("button", { name: "Expandir painel" }).click();
+    await acaoDoPainel(page, "Expandir painel");
     await expect(painel).toHaveAttribute("data-expandido", "true");
-    await page.getByRole("button", { name: "Recolher painel" }).click();
+    await acaoDoPainel(page, "Recolher painel");
     await expect(painel).toHaveAttribute("data-expandido", "false");
 
     // Código mostra o HTML; fechar devolve a coluna das executoras
@@ -156,10 +171,10 @@ test("híbrido: pequeno inline, grande no painel que abre sozinho uma vez, expan
 
     // outra rodada ao vivo NÃO reabre sozinho; o chip da conversa reabre
     await enviar(page, "mostre as prévias de novo");
-    await expect(page.getByTestId("artifact-chip").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("artifact-cartao-miniatura").first()).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(1500);
     await expect(painel).toHaveCount(0);
-    await page.getByTestId("artifact-chip").first().click();
+    await page.getByTestId("artifact-cartao-miniatura").first().click();
     await expect(painel).toBeVisible();
   } finally {
     await derrubar(e);

@@ -96,8 +96,8 @@ type Gate interface {
 	// morreu). Devolve a linha JSON que o hook imprime em stdout; "" = sem decisão (o terminal decide).
 	Permission(ctx context.Context, sessionID string, payload json.RawMessage) string
 	// Observed recebe os demais hooks (PostToolUse, Stop...): é como a fila descobre que o dono
-	// respondeu direto no terminal.
-	Observed(sessionID, event string)
+	// respondeu direto no terminal. O payload (tool_name + tool_input) diz QUAL pedido fechou (plano 220, M11).
+	Observed(sessionID, event string, payload json.RawMessage)
 }
 
 // PermissionTimeoutSeconds é o timeout do hook PermissionRequest no settings do Claude. Maior que a
@@ -311,7 +311,7 @@ func (s *Server) serve(c net.Conn) {
 				s.permission(c, m) // bloqueia; o hook não fecha a escrita enquanto espera
 				return
 			}
-			s.gate.Observed(m.SessionID, m.Event)
+			s.gate.Observed(m.SessionID, m.Event, m.Payload)
 		}
 		// PostToolUse de subagente (payload com agent_id) não recebe o aviso: ele nunca chegaria à sessão principal.
 		if m.Event == "PostToolUse" && !doSubagente(m.Payload) {

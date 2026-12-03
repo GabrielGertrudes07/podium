@@ -68,7 +68,7 @@ func (s *MCP) adotarEsforco(ctx context.Context, esforco string) error {
 	return nil
 }
 
-func (s *MCP) criarPlano(ctx context.Context, e entradaPlano) (string, error) {
+func (s *MCP) criarPlano(ctx context.Context, e entradaPlano, pedidos []int64) (string, error) {
 	if slug, err := slugEsforco(e.Esforco); err == nil {
 		if err := s.adotarEsforco(ctx, slug); err != nil { // antes de escrever: esforço de outra dona não ganha arquivo
 			return "", err
@@ -79,10 +79,34 @@ func (s *MCP) criarPlano(ctx context.Context, e entradaPlano) (string, error) {
 		return "", err
 	}
 	_ = s.adotarEsforco(ctx, e.Esforco) // registra o plano recém-escrito (e o plan_n do arquivo) no banco
+	extra := s.vincularPedidos(ctx, e.Esforco, path, pedidos)
 	if !novo {
-		return fmt.Sprintf("plano já existia (idêntico): %s", path), nil
+		return fmt.Sprintf("plano já existia (idêntico): %s", path) + extra, nil
 	}
-	return fmt.Sprintf("plano criado: %s\nAbra a executora com criar_sessao plano=%q.", path, path), nil
+	return fmt.Sprintf("plano criado: %s\nAbra a executora com criar_sessao plano=%q.", path, path) + extra, nil
+}
+
+// vincularPedidos (plano 178) liga os pedidos do dono ao plano recém-criado e devolve o texto a acrescentar à resposta: o aviso do
+// daemon quando o plano não tem pedido (não é erro) ou o motivo de um vínculo recusado. Daemon anterior ao plano 178 (sem a rota) ou
+// qualquer outra falha não mudam a resposta do criar_plano: o plano em arquivo já está escrito.
+func (s *MCP) vincularPedidos(ctx context.Context, esforco, path string, pedidos []int64) string {
+	slug, err := slugEsforco(esforco)
+	n, ok := ciclo.NumeroDoPlano(filepath.Base(path))
+	if err != nil || !ok {
+		return ""
+	}
+	req := api.PedidoVincularRequest{Pedidos: pedidos, Esforco: slug, PlanoN: n}
+	var out api.PedidoVincularResponse
+	if err := s.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(s.Cfg.Parent)+"/pedidos/vincular", req, &out, nil); err != nil {
+		if strings.Contains(err.Error(), "pedido") && len(pedidos) > 0 {
+			return "\nATENÇÃO: os pedidos não foram vinculados ao plano: " + err.Error()
+		}
+		return ""
+	}
+	if out.Aviso != "" {
+		return "\nAVISO: " + out.Aviso
+	}
+	return ""
 }
 
 // criarPlanoArq grava o plano e devolve o caminho; novo=false quando um plano idêntico já existia.
@@ -108,6 +132,17 @@ func (s *MCP) criarPlanoArq(ctx context.Context, e entradaPlano) (path string, n
 		}
 		e.Itens[i] = it
 	}
+	if e.Recursos, err = limparLista(e.Recursos, "recursos"); err != nil {
+		return "", false, err
+	}
+	if e.Arquivos, err = limparLista(e.Arquivos, "arquivos"); err != nil {
+		return "", false, err
+	}
+	for _, d := range e.DependeDe {
+		if d < 1 || d > 999 {
+			return "", false, fmt.Errorf("depende_de: número de plano fora de 1 a 999: %d", d)
+		}
+	}
 	slug, err := slugEsforco(e.Esforco)
 	if err != nil {
 		return "", false, err
@@ -118,6 +153,25 @@ func (s *MCP) criarPlanoArq(ctx context.Context, e entradaPlano) (path string, n
 		return "", false, err
 	}
 	return ciclo.GravarPlano(dir, e)
+}
+
+// limparLista confere uma lista de textos curtos (recursos, arquivos) sem mudar nil (não declarado) em vazio (declarado vazio).
+func limparLista(l []string, campo string) ([]string, error) {
+	if l == nil {
+		return nil, nil
+	}
+	if len(l) > 30 {
+		return nil, fmt.Errorf("%s: no máximo 30 itens", campo)
+	}
+	out := make([]string, 0, len(l))
+	for _, it := range l {
+		it, err := limpo(it, 200, campo)
+		if err != nil || it == "" || strings.ContainsAny(it, "\n") {
+			return nil, fmt.Errorf("%s: cada item é um texto de uma linha com até 200 bytes", campo)
+		}
+		out = append(out, it)
+	}
+	return out, nil
 }
 
 type errVazio string

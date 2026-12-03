@@ -23,6 +23,27 @@ type EntradaPlano struct {
 	Itens                                                          []string
 	Arquivos                                                       []string // plano 91.8: o que o plano toca (vira a linha "Arquivos:" do contexto)
 	Numero                                                         int      // plano 67: opcional; 0 = o próximo livre. Número já tomado no esforço é erro
+	// Plano 190: Campos liga o formato novo (seções Arquivos, Recursos e Depende de). Arquivos/Recursos nil = "(não declarado)" (plano
+	// em série); lista vazia não nula = "nenhum" (declarado, vale). DependeDe: números de planos do mesmo esforço.
+	Campos    bool
+	Recursos  []string
+	DependeDe []int
+}
+
+// secaoLista escreve uma seção do formato novo: itens, "nenhum" (vazia explícita) ou "(não declarado)" (nil).
+func secaoLista(nome string, itens []string) string {
+	switch {
+	case itens == nil:
+		return "## " + nome + "\n\n(não declarado)\n\n"
+	case len(itens) == 0:
+		return "## " + nome + "\n\nnenhum\n\n"
+	}
+	var b strings.Builder
+	b.WriteString("## " + nome + "\n\n")
+	for _, it := range itens {
+		fmt.Fprintf(&b, "- %s\n", strings.ReplaceAll(it, "\n", " "))
+	}
+	return b.String() + "\n"
 }
 
 // Markdown é o formato do arquivo do plano nn (não muda: o criar_plano e a abertura automática produzem o mesmo texto).
@@ -30,7 +51,18 @@ func (e EntradaPlano) Markdown(nn int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Plano %02d — %s\n\nEsforço: %s\n\n", nn, e.Titulo, e.Esforco)
 	fmt.Fprintf(&b, "## Contexto\n\n%s\n\n", e.Contexto)
-	if len(e.Arquivos) > 0 {
+	if e.Campos { // plano 190: formato novo; sem a seção "Recursos" o plano é tratado como antigo
+		b.WriteString(secaoLista("Arquivos", e.Arquivos))
+		b.WriteString(secaoLista("Recursos", e.Recursos))
+		var dep []string
+		for _, d := range e.DependeDe {
+			dep = append(dep, fmt.Sprint(d))
+		}
+		if e.DependeDe == nil {
+			dep = []string{}
+		}
+		b.WriteString(secaoLista("Depende de", dep))
+	} else if len(e.Arquivos) > 0 {
 		fmt.Fprintf(&b, "Arquivos: %s\n\n", strings.Join(e.Arquivos, ", "))
 	}
 	b.WriteString("## Itens\n\n")

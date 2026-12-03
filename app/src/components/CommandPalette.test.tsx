@@ -26,7 +26,8 @@ describe("CommandPalette: estilo do modal (plano 26)", () => {
     const d = screen.getByRole("dialog");
     expect(d.className).toContain("sm:max-w-[480px]");
     expect(d.className).toContain("max-h-[80vh]");
-    expect(d.className).toContain("shadow-lg");
+    expect(d.className).toContain("border-border");
+    expect(d.className).toContain("shadow-[0_28px_80px");
     expect(d.className).not.toMatch(/blur|backdrop/);
   });
 });
@@ -110,3 +111,37 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(screen.queryByText("Velho")).not.toBeInTheDocument());
   });
 });
+
+describe("CommandPalette: busca no conteúdo das conversas (plano 147)", () => {
+  const achado = (p: Partial<SearchHit> = {}) => hit({ session_id: "c1", title: "Certificado", status: "ativa", snippet: "troquei o «certificado» wildcard", role: "agente", msg_ord: 4, msg_id: "u4", ...p });
+
+  it("pede o conteúdo ao daemon e mostra o trecho com quem falou", async () => {
+    const search = vi.fn().mockImplementation((_q: string, _l?: number, scope?: string) => Promise.resolve(scope === "conteudo" ? [achado()] : []));
+    montar(search);
+    await userEvent.type(screen.getByRole("combobox"), "certificado");
+    await waitFor(() => expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("agente respondeu"))).toBe(true));
+    expect(search).toHaveBeenCalledWith("certificado", 8, "conteudo");
+    const op = screen.getAllByRole("option").find((o) => o.textContent?.includes("agente respondeu"));
+    expect(op).toBeTruthy();
+    expect(op).toHaveTextContent("wildcard");
+    expect(op?.querySelector("mark")?.textContent).toBe("certificado"); // só o achado ganha destaque, como texto puro
+  });
+
+  it("Enter no trecho entrega o hit com a posição da mensagem ao pai", async () => {
+    const search = vi.fn().mockImplementation((_q: string, _l?: number, scope?: string) => Promise.resolve(scope === "conteudo" ? [achado({ role: "dono" })] : []));
+    const p = montar(search);
+    await userEvent.type(screen.getByRole("combobox"), "certificado");
+    await waitFor(() => expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("você disse"))).toBe(true));
+    await userEvent.click(screen.getAllByRole("option").find((o) => o.textContent?.includes("você disse"))!);
+    expect(p.onSessao).toHaveBeenCalledWith(expect.objectContaining({ session_id: "c1", msg_ord: 4, msg_id: "u4" }), "certificado");
+  });
+
+  it("falha só na busca de conteúdo não derruba os resultados de sessões", async () => {
+    const search = vi.fn().mockImplementation((_q: string, _l?: number, scope?: string) => (scope === "conteudo" ? Promise.reject(new Error("daemon antigo")) : Promise.resolve([hit()])));
+    montar(search);
+    await userEvent.type(screen.getByRole("combobox"), "câm");
+    await waitFor(() => expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("Câmeras"))).toBe(true));
+    expect(screen.queryByText("daemon antigo")).toBeNull();
+  });
+});
+

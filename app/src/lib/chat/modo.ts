@@ -41,3 +41,11 @@ export function abrirNovasEmChat(): boolean {
 export function definirNovasEmChat(v: boolean) {
   gravar(NOVAS, v ? "1" : "0");
 }
+
+/** Plano 175: "Voltar ao chat" vale para qualquer sessão Claude em terminal (o daemon decide); sem poder, o botão fica e explica. */
+export function estadoVoltarAoChat(s: { mode?: string; agent: string; status: string }): { visivel: boolean; habilitado: boolean; motivo: string } {
+  if (s.mode !== "terminal") return { visivel: false, habilitado: false, motivo: "" };
+  if (s.agent !== "claude") return { visivel: true, habilitado: false, motivo: "Só o Claude tem modo chat." };
+  if (s.status !== "parada" && s.status !== "encerrada") return { visivel: true, habilitado: false, motivo: "A sessão está trabalhando: espere ela parar (ou interrompa) para voltar ao chat." };
+  return { visivel: true, habilitado: true, motivo: "Volta a conversar pelo chat" };
+}

@@ -324,6 +324,32 @@ func TestMoverParadaNaoInterrompeNemMandaMensagem(t *testing.T) {
 	}
 }
 
+// Plano 258 (c): mover_conta com o nome de exibição ("Secundária") move para o id certo; a sessão grava o id, nunca o nome.
+func TestMoverAceitaNomeDaContaEGravaOId(t *testing.T) {
+	t.Parallel()
+	m, _, _, dir, _ := mgrMover(t, func(o *Options) {
+		o.ResolverConta = func(conta string) string {
+			if strings.EqualFold(strings.TrimSpace(conta), "Secundária") {
+				return "secundaria"
+			}
+			return conta
+		}
+		o.CheckAccount = func(account, _ string) error {
+			if account != "principal" && account != "secundaria" {
+				return &InvalidError{"conta desconhecida: " + account}
+			}
+			return nil
+		}
+	})
+	s, _, _ := m.Create(context.Background(), req(dir), "", "")
+	if _, err := m.Mover(context.Background(), s.ID, api.MoveRequest{Account: "SECUNDÁRIA"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := esperaMover(t, m, s.ID); got.Account != "secundaria" {
+		t.Fatalf("conta gravada %q, quer o id %q", got.Account, "secundaria")
+	}
+}
+
 // Recusas que nunca interrompem nada.
 func TestMoverRecusaAntesDeInterromper(t *testing.T) {
 	t.Parallel()

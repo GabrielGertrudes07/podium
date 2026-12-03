@@ -23,6 +23,7 @@ import { CartaoVirarOrquestradora } from "./CartaoVirarOrquestradora";
 import type { Api } from "@/lib/api";
 import { PedidoDeCredencial } from "./chat/CartaoCredencial";
 import { ehCredencial } from "@/lib/credencial";
+import { motivoSemConexao, useConexao } from "@/lib/conexao";
 import { Carregando, Skeleton } from "./Skeleton";
 
 type DecideApi = { decideQueue(id: string, decision: Decision): Promise<QueueItem>; salvarCredencial?: Api["salvarCredencial"] };
@@ -60,6 +61,7 @@ interface Pedido {
 }
 
 export function QueueView({ fila, carga, message, sessions, api, onDecided, onReload, onOpenSession }: Props) {
+  const conexao = useConexao();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ocupados, setOcupados] = useState<Set<string>>(new Set());
   const [pedido, setPedido] = useState<Pedido | null>(null);
@@ -152,7 +154,7 @@ export function QueueView({ fila, carga, message, sessions, api, onDecided, onRe
             <Button disabled={!selecionadosDecidiveis.length} onClick={() => pedir(selecionadosDecidiveis, "negar")}>
               Negar selecionados ({selecionadosDecidiveis.length})
             </Button>
-            <Button variant="primary" disabled={!selecionadosDecidiveis.length} onClick={() => pedir(selecionadosDecidiveis, "aprovar")}>
+            <Button variant="primary" disabled={!selecionadosDecidiveis.length || conexao.semConexao} title={motivoSemConexao(conexao)} onClick={() => pedir(selecionadosDecidiveis, "aprovar")}>
               Aprovar selecionados ({selecionadosDecidiveis.length})
             </Button>
           </>
@@ -246,15 +248,15 @@ export function QueueView({ fila, carga, message, sessions, api, onDecided, onRe
                 <div className="flex items-center gap-2">
                   {it.kind === "pergunta" ? (
                     <>
-                      <span className="text-[12px] text-muted-foreground">{sessions[it.session_id]?.mode === "chat" ? "Responda na conversa da sessão: as opções estão lá." : "Responda no terminal da sessão."}</span>
+                      <span className="text-[12px] text-muted-foreground">{sessions[it.session_id]?.mode === "chat" ? "Responda na conversa da sessão: as opções estão lá." : "Abra a sessão para responder."}</span>
                       <Button onClick={() => onOpenSession(it.session_id)}>{sessions[it.session_id]?.mode === "chat" ? "Abrir conversa" : "Abrir sessão"}</Button>
                     </>
                   ) : (
                     <>
-                      <Button variant="primary" disabled={ocupado} onClick={() => pedir([it.id], "aprovar")}>
+                      <Button variant="primary" disabled={ocupado || conexao.semConexao} title={motivoSemConexao(conexao)} onClick={() => pedir([it.id], "aprovar")}>
                         Aprovar
                       </Button>
-                      <Button disabled={ocupado} onClick={() => pedir([it.id], "negar")}>
+                      <Button disabled={ocupado || conexao.semConexao} title={motivoSemConexao(conexao)} onClick={() => pedir([it.id], "negar")}>
                         Negar
                       </Button>
                       {it.kind === "plano" && sessions[it.session_id]?.mode === "chat" && <Button onClick={() => onOpenSession(it.session_id)}>Abrir conversa para ajustar</Button>}

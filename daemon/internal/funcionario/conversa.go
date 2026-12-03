@@ -94,7 +94,7 @@ func (s *Service) execucaoDaConversa(sessaoID string) (exec string, ok, falhou b
 // AbrirConversa abre (ou devolve) a sessão de conversa da execução. Idempotente: com a conversa ainda viva, devolve a mesma.
 func (s *Service) AbrirConversa(ctx context.Context, funcionarioID, execID string) (string, error) {
 	if s.o.Sessoes == nil {
-		return "", fmt.Errorf("conversa com o funcionário: %w", ErrIndisponivel)
+		return "", fmt.Errorf("conversa com o agente: %w", ErrIndisponivel)
 	}
 	s.mConversa.Lock()
 	defer s.mConversa.Unlock()
@@ -132,7 +132,7 @@ func (s *Service) AbrirConversa(ctx context.Context, funcionarioID, execID strin
 		pasta = filepath.Join(s.o.DataDir, "funcionarios", f.ID, "analista")
 	}
 	if conta == "" || pasta == "" {
-		return "", inv("o funcionário precisa de conta e pasta para conversar")
+		return "", inv("o agente precisa de conta e pasta para conversar")
 	}
 	cad, err := s.Caderno(ctx, f.ID)
 	if err != nil {
@@ -186,7 +186,7 @@ const marcaSemente = "O dono vai conversar com você sobre este relatório"
 // sementeConversa é o primeiro prompt da conversa: identidade, caderno recente e a entrega.
 func sementeConversa(f Funcionario, e Execucao, entrega string, caderno []Entrada) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Você é %s (%s), um funcionário do Podium. Instruções que você segue:\n%s\n\n", f.Nome, f.Papel, f.Instrucoes)
+	fmt.Fprintf(&b, "Você é %s (%s), um agente do Podium. Instruções que você segue:\n%s\n\n", f.Nome, f.Papel, f.Instrucoes)
 	var cad []string
 	total := 0
 	for _, c := range caderno { // da mais nova para a mais antiga
@@ -513,7 +513,7 @@ func analisarConversa(hist []api.ChatEvent) (ultima time.Time, texto string, don
 		if i <= ate {
 			continue
 		}
-		quem := "Funcionário"
+		quem := "Agente"
 		if ev.Role == "user" {
 			if ate < 0 && !viuSemente {
 				viuSemente = true
@@ -548,8 +548,8 @@ func indiceSemente(hist []api.ChatEvent) int {
 	return -1
 }
 
-const promptResumo = "Abaixo está uma conversa entre o dono e um funcionário do Podium sobre um relatório. Escreva, em português do Brasil e em no máximo 1500 caracteres, " +
-	"um resumo para o caderno do funcionário: o que o dono perguntou, o que ficou decidido ou pedido e o que o funcionário deve lembrar nas próximas execuções. " +
+const promptResumo = "Abaixo está uma conversa entre o dono e um agente do Podium sobre um relatório. Escreva, em português do Brasil e em no máximo 1500 caracteres, " +
+	"um resumo para o caderno do agente: o que o dono perguntou, o que ficou decidido ou pedido e o que o agente deve lembrar nas próximas execuções. " +
 	"Responda só com o resumo, sem título nem introdução.\n\n"
 
 // resumir roda `claude -p --model haiku --tools "" --max-budget-usd 0.05` sobre o texto da conversa.

@@ -17,3 +17,7 @@ android/
 
 # Plano 56: relatório do último scripts/preflight.sh (lido pela integradora)
 .podium/preflight.json
+.podium/harness.json
+
+# binário do daemon
+/daemon/podiumd

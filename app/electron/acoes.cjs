@@ -9,6 +9,7 @@ const EDITORES = {
   windsurf: { rotulo: "Windsurf", cli: "windsurf", app: "Windsurf" },
   zed: { rotulo: "Zed", cli: "zed", app: "Zed" },
   subl: { rotulo: "Sublime Text", cli: "subl", app: "Sublime Text" },
+  antigravity: { rotulo: "Antigravity", cli: "antigravity", app: "Antigravity" },
 };
 const EDITOR_PADRAO = "code";
 
@@ -59,6 +60,19 @@ function expandeHome(p, home) {
   if (p === "~") return home;
   if (p.startsWith("~/")) return path.join(home, p.slice(2));
   return p;
+}
+
+/**
+ * Plano 194: editores instalados nesta máquina (binário no PATH ou app em /Applications ou ~/Applications). Nada fixo à máquina
+ * de ninguém: `existe(caminho)` e o PATH vêm de fora para testar com pastas falsas. Devolve os ids na ordem de EDITORES.
+ */
+function detectarEditores({ existe, path: pathEnv, home }) {
+  const dirs = String(pathEnv || "").split(path.delimiter).filter(Boolean);
+  const apps = ["/Applications", home ? path.join(home, "Applications") : ""].filter(Boolean);
+  return Object.keys(EDITORES).filter((id) => {
+    const e = EDITORES[id];
+    return dirs.some((d) => existe(path.join(d, e.cli))) || apps.some((d) => existe(path.join(d, `${e.app}.app`)));
+  });
 }
 
 /** Tentativas, em ordem: a CLI do editor (se estiver no PATH) e depois `open -a <App>` (o app aberto pelo Dock quase nunca tem a CLI no PATH). */
@@ -117,9 +131,20 @@ function prepararArtifact(titulo, html) {
  * nenhum (link, formulário, `location =`): só o carregamento do próprio documento da prévia (podium-previa://) e do about:srcdoc/blank
  * do iframe passam. Só o frame principal navega por conta própria (ele tem a sua trava, isTrusted).
  */
-function navegacaoDeSubframeNegada(ehFramePrincipal, url) {
+function navegacaoDeSubframeNegada(ehFramePrincipal, url, permitidas) {
   if (ehFramePrincipal !== false) return false;
+  if (typeof url === "string" && permitidas && permitidas.has(origemDaPreviaApp(url))) return false;
   return !(typeof url === "string" && /^(podium-previa:\/\/|about:(srcdoc|blank)$)/.test(url));
 }
 
-module.exports = { EDITORES, EDITOR_PADRAO, urlDePRValida, urlAjusteValida, urlLoginValida, expandeHome, tentativas, abrirNoEditor, prepararArtifact, navegacaoDeSubframeNegada, ARTIFACT_MAX };
+/**
+ * Plano 180: prévia do app do worktree. O daemon sobe o app em 127.0.0.1:porta; o iframe do painel o carrega. Só esse formato
+ * (loopback, porta de 4 ou 5 dígitos, sem caminho) é aceito; devolve a origem normalizada ou "" se inválido.
+ */
+function origemDaPreviaApp(url) {
+  const m = typeof url === "string" ? /^http:\/\/127\.0\.0\.1:(\d{4,5})(\/.*)?$/.exec(url) : null;
+  if (!m || Number(m[1]) > 65535) return "";
+  return `http://127.0.0.1:${m[1]}`;
+}
+
+module.exports = { EDITORES, EDITOR_PADRAO, urlDePRValida, urlAjusteValida, urlLoginValida, expandeHome, tentativas, detectarEditores, abrirNoEditor, prepararArtifact, navegacaoDeSubframeNegada, origemDaPreviaApp, ARTIFACT_MAX };

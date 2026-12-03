@@ -24,17 +24,17 @@ export function FaixasSaude({ faixas, className = "mx-4 mt-3" }: { faixas: Faixa
         </div>
       )}
       {faixas.hooksSilenciosos && (
-        <div role="status" data-testid="faixa-hooks-silenciosos" className={`${className} rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text`}>
+        <div role="status" data-testid="faixa-hooks-silenciosos" className={`${className} rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto`}>
           Há sessão trabalhando há mais de 10 min sem nenhum hook chegar ao daemon: o status e os avisos podem estar defasados. Confira a instalação dos hooks.
         </div>
       )}
       {faixas.avisosRetidos.map((r) => (
-        <div key={r.mae_id} role="status" data-testid="faixa-aviso-retido" className={`${className} rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text`}>
+        <div key={r.mae_id} role="status" data-testid="faixa-aviso-retido" className={`${className} rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto`}>
           {textoRetido(r)}
         </div>
       ))}
       {faixas.versaoAntiga && (
-        <div role="status" data-testid="faixa-versao-antiga" className={`${className} rounded-xl border border-wait/50 bg-wait/10 px-4 py-2 text-wait-text`}>
+        <div role="status" data-testid="faixa-versao-antiga" className={`${className} rounded-xl border border-aviso-borda bg-aviso px-4 py-2 text-aviso-texto`}>
           Daemon rodando versão antiga. Reinicie só quando não houver sessões vivas: reiniciar derruba os agentes e perde os turnos em andamento.
           {s && s.versao_rodando && s.versao_instalada ? ` (rodando ${s.versao_rodando}; instalada ${s.versao_instalada})` : ""}
         </div>

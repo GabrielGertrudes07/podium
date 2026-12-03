@@ -10,6 +10,7 @@ esqueleto_repo() {
   cp "$real/daemon/go.mod" "$r/daemon/go.mod"
   cp "$real/app/package.json" "$r/app/package.json"
   cp "$real/app/build/Podium.icns" "$r/app/build/Podium.icns"
+  cp "$real"/app/build/trayTemplate*.png "$r/app/build/" # barra de menus (plano 241): o instalador copia os ícones para o .app
   cp "$real"/app/electron/*.cjs "$r/app/electron/"
   echo '<html>ok</html>' > "$r/app/dist/index.html"
   local e="$r/app/node_modules/electron/dist/Electron.app/Contents"

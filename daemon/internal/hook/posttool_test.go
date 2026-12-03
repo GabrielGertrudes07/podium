@@ -92,7 +92,7 @@ func TestPermissionRequestContinuaIgual(t *testing.T) {
 type gateFixo struct{ linha string }
 
 func (g gateFixo) Permission(context.Context, string, json.RawMessage) string { return g.linha }
-func (g gateFixo) Observed(string, string)                                    {}
+func (g gateFixo) Observed(string, string, json.RawMessage)                   {}
 
 // Daemon que aceita e nunca responde: o hook sai dentro do prazo, sem imprimir nada.
 func TestPostToolUseSemRespostaSaiVazio(t *testing.T) {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EsforcoPedido, EsforcoPedidoRequest } from "@contrato/types";
 import { cn } from "@/lib/cn";
 import { Badge, Button } from "./ui";
+import { useIntervaloVisivel } from "@/hooks/useIntervaloVisivel";
 
 export interface PedidosApi {
   listarPedidos(id: string): Promise<EsforcoPedido[]>;
@@ -54,11 +55,7 @@ export function CaixaDePedidos({ esforcoId, api, encerrado, toque }: { esforcoId
   }, [reler]);
 
   const temPendente = lista.some((p) => p.estado === "pendente");
-  useEffect(() => {
-    if (!temPendente) return;
-    const t = setInterval(() => void reler(), RELER_PEDIDOS_MS);
-    return () => clearInterval(t);
-  }, [temPendente, reler]);
+  useIntervaloVisivel(() => void reler(), RELER_PEDIDOS_MS, temPendente);
 
   async function enviar() {
     const t = texto.trim();

@@ -33,7 +33,6 @@ function montar(p: Partial<ComponentProps<typeof Compositor>> = {}, dados: MenuM
     fila: [],
     onEnviar: vi.fn(async () => true),
     onParar: vi.fn(),
-    onCancelarFila: vi.fn(),
     copiar: vi.fn(async (f: File) => ({ name: f.name, path: `/anexos/${f.name}`, bytes: f.size, type: f.type })),
     menuMais: dados ?? undefined,
     ...p,
@@ -355,6 +354,33 @@ describe("menu + do compositor (plano 26)", () => {
       await abrirConectores(u);
       await u.click(await screen.findByRole("menuitem", { name: "Gerenciar conectores" }));
       expect(screen.getByText(/Todos começam desligados em cada sessão/)).toBeInTheDocument();
+    });
+  });
+
+  describe("acabamento do menu (plano 170)", () => {
+    it("a descrição da credencial é texto do item (sem title sobreposto) e a dica de arrastar é 2ª linha do upload", async () => {
+      const u = userEvent.setup();
+      montar({ onMandarCredencial: vi.fn() } as never);
+      await abrirMenu(u);
+      const cred = screen.getByTestId("menu-credencial");
+      expect(cred).not.toHaveAttribute("title");
+      expect(cred.textContent).toContain("Senha ou chave vão direto para ~/.config/credenciais, sem passar pelo chat");
+      expect(screen.getByTestId("menu-upload").textContent).toContain("Arraste para cá ou cole com ⌘V. Até 20 MB por arquivo.");
+      for (const id of ["menu-upload", "menu-credencial", "menu-skills", "menu-conectores"]) expect(screen.getByTestId(id).className).toContain("min-h-[44px]");
+    });
+
+    it("setas andam pelos 4 itens, Enter na credencial dispara a ação e Esc fecha", async () => {
+      const u = userEvent.setup();
+      const onCredencial = vi.fn();
+      montar({ onMandarCredencial: onCredencial } as never);
+      await abrirMenu(u);
+      expect(screen.getByTestId("menu-upload")).toHaveFocus();
+      await u.keyboard("{ArrowDown}");
+      expect(screen.getByTestId("menu-credencial")).toHaveFocus();
+      await u.keyboard("{ArrowDown}");
+      expect(screen.getByTestId("menu-skills")).toHaveFocus();
+      await u.keyboard("{ArrowUp}{Enter}");
+      expect(onCredencial).toHaveBeenCalledTimes(1);
     });
   });
 

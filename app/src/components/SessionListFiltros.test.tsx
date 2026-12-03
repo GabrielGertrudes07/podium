@@ -57,9 +57,10 @@ describe("filtro de conta", () => {
     const seis = indexSessions(["a", "b", "c", "d", "e", "f"].map((c) => sess({ title: `S ${c}`, account: c })));
     render(<SessionList map={seis} selectedId={null} onSelect={() => {}} />);
     const bloco = screen.getByTestId("filtros");
-    expect(bloco).toHaveClass("h-10", "flex-none");
+    expect(bloco).toHaveClass("flex-none");
     expect(bloco).not.toHaveClass("flex-wrap");
     expect(bloco.children).toHaveLength(1);
+    expect(bloco.className).toMatch(/sr-only/); // plano 172: os filtros ficam atrás do ícone "Filtros da lista"
     expect(bloco.children[0].className).toMatch(/\bmin-w-0\b/);
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Filtrar por conta" }).querySelectorAll("option")).toHaveLength(7);

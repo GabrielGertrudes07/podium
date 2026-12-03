@@ -11,7 +11,7 @@ const pedidos = [{ atalho: "rev", texto: "revise {pr}", preenchido: "revise {pr}
 function montar(p: Partial<ComponentProps<typeof Compositor>> = {}) {
   const props: ComponentProps<typeof Compositor> = {
     session: { id: "s1", agent: "claude", model: "sonnet", effort: "low", folder: "/tmp" },
-    rodando: false, parando: false, fila: [], onEnviar: vi.fn(async () => true), onParar: vi.fn(), onCancelarFila: vi.fn(),
+    rodando: false, parando: false, fila: [], onEnviar: vi.fn(async () => true), onParar: vi.fn(),
     copiar: vi.fn(), pedidos, ...p,
   };
   render(<Compositor {...props} />);

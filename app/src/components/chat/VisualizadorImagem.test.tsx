@@ -126,7 +126,7 @@ describe("VisualizadorImagem (plano 42)", () => {
         ],
       }),
     ]);
-    render(<Mensagens estado={estado} acoes={{ decidir: () => {}, abrirFila: () => {} }} temMais={false} carregandoMais={false} onCarregarMais={() => {}} />);
+    render(<Mensagens estado={estado} acoes={{ decidir: () => {} }} temMais={false} carregandoMais={false} onCarregarMais={() => {}} />);
     await u.click(screen.getByRole("button", { name: "Ampliar Anexo 1" }));
     expect(atual()).toBe("data:image/png;base64,QUFBQQ==");
     await u.keyboard("{ArrowRight}");

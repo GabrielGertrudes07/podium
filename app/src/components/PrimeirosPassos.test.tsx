@@ -4,7 +4,14 @@ import userEvent from "@testing-library/user-event";
 import type { SetupItem, SetupReport } from "@contrato/types";
 import { PrimeirosPassos, type PrimeirosPassosProps } from "./PrimeirosPassos";
 
-vi.mock("./ContasView", () => ({ ContasView: () => <div data-testid="contas-view" /> }));
+vi.mock("./ContasView", () => ({
+  ContasView: (q: { aoMudar?: () => void; aoCarregar?: (c: unknown[]) => void }) => (
+    <div data-testid="contas-view">
+      <button onClick={() => q.aoMudar?.()}>mock-adicionou</button>
+      <button onClick={() => q.aoCarregar?.([{ provider: "openai" }])}>mock-tem-codex</button>
+    </div>
+  ),
+}));
 
 const item = (id: string, estado: SetupItem["estado"], extra: Partial<SetupItem> = {}): SetupItem => ({ id, titulo: id, estado, essencial: false, mensagem: `msg ${id}`, ...extra });
 const essenciais = (estado: SetupItem["estado"] = "ok") => [item("daemon", estado, { essencial: true }), item("agente", estado, { essencial: true }), item("conta", estado, { essencial: true })];
@@ -184,5 +191,81 @@ describe("Primeiros passos: sem diagnóstico (revisão Opus)", () => {
   it("enquanto ainda carrega o diagnóstico, não deixa fechar", () => {
     render(<PrimeirosPassos {...props({ relatorio: null, fase: "carregando" })} />);
     expect(screen.getByRole("button", { name: "Concluir" })).toBeDisabled();
+  });
+});
+
+describe("Primeiros passos: conta detectada (plano 197)", () => {
+  const detectada = { provider: "anthropic", name: "Claude", path: "~/.claude", login: "logged_in", registered: false } as const;
+
+  it("oferece 'Usar esta conta', cadastra a pasta padrão sem dir e relê o diagnóstico", async () => {
+    const chamadas: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      chamadas.push({ url: String(url), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ id: "claude", name: "Claude", provider: "anthropic" }), { status: 201, headers: { "Content-Type": "application/json" } });
+    }));
+    const reler = vi.fn(async () => undefined);
+    render(<PrimeirosPassos {...props({ reler, relatorio: rel(item("daemon", "ok", { essencial: true }), item("agente", "ok", { essencial: true }), item("conta", "falta", { essencial: true, sugestoes: [detectada] })) })} />);
+    await userEvent.click(within(screen.getByTestId("detectada-anthropic")).getByRole("button", { name: "Usar esta conta" }));
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0].url).toContain("/v1/accounts");
+    expect(chamadas[0].body).toEqual({ name: "Claude", provider: "claude" });
+    expect(reler).toHaveBeenCalled();
+  });
+
+  it("sem sugestão não aparece botão; com a conta já ok também não", () => {
+    render(<PrimeirosPassos {...props({ relatorio: rel(item("daemon", "ok", { essencial: true }), item("agente", "ok", { essencial: true }), item("conta", "ok", { essencial: true, sugestoes: [detectada] })) })} />);
+    expect(screen.queryByRole("button", { name: "Usar esta conta" })).toBeNull();
+  });
+
+  it("plano 240: ao adicionar uma conta, o diagnóstico é relido na hora (sem esperar os 10 s)", async () => {
+    const reler = vi.fn(async () => undefined);
+    render(<PrimeirosPassos {...props({ reler })} />);
+    reler.mockClear();
+    await userEvent.setup().click(screen.getByRole("button", { name: "mock-adicionou" }));
+    expect(reler).toHaveBeenCalledTimes(1);
+  });
+
+  it("plano 240: Codex desligado, instalado e com conta Codex explica e oferece Ligar", async () => {
+    const u = userEvent.setup();
+    render(<PrimeirosPassos {...props({ relatorio: rel(...essenciais(), item("codex", "ok")) })} />);
+    expect(screen.queryByTestId("codex-desligado")).toBeNull(); // sem conta Codex não oferece
+    await u.click(screen.getByRole("button", { name: "mock-tem-codex" }));
+    const caixa = await screen.findByTestId("codex-desligado");
+    expect(caixa).toHaveTextContent("ainda não oferece o Codex");
+    await u.click(within(caixa).getByRole("button", { name: "Ligar" }));
+    expect(screen.getByTestId("opc-codex")).not.toHaveAttribute("data-estado", "desligado");
+    expect(screen.queryByTestId("codex-desligado")).toBeNull();
+  });
+});
+
+describe("Primeiros passos: chave do repouso (plano 276)", () => {
+  const resp = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
+  const repouso = { ligado: true, rodando: false, ativas: 0 };
+
+  it("PATCH falhando mostra o erro em linguagem comum perto da chave", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes("/v1/awake/repouso")) return resp(200, repouso);
+        if (init?.method === "PATCH") return resp(500, { error: { code: "interno", message: "falha ao gravar" } });
+        return resp(200, { versao: 3, itens: [] });
+      }),
+    );
+    render(<PrimeirosPassos {...props()} />);
+    await userEvent.click(screen.getByRole("switch", { name: "Ligar: Manter o Mac acordado no trabalho" }));
+    expect(await screen.findByTestId("repouso-erro")).toHaveTextContent(/Não consegui mudar “Manter o Mac acordado”.*falha ao gravar/);
+  });
+
+  it("409 relê o estado e avisa que a configuração mudou", async () => {
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/v1/awake/repouso")) return resp(200, repouso);
+      if (init?.method === "PATCH") return resp(409, { error: { code: "conflito", message: "versão velha" } });
+      return resp(200, { versao: 3, itens: [] });
+    });
+    vi.stubGlobal("fetch", f);
+    render(<PrimeirosPassos {...props()} />);
+    await userEvent.click(screen.getByRole("switch", { name: "Ligar: Manter o Mac acordado no trabalho" }));
+    expect(await screen.findByTestId("repouso-erro")).toHaveTextContent("A configuração mudou em outro lugar");
+    expect(await screen.findByTestId("repouso-estado")).toBeInTheDocument();
   });
 });

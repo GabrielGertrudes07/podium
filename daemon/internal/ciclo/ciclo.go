@@ -41,6 +41,7 @@ var ErrNotFound = errors.New("esforço não encontrado")
 const (
 	CodeStaleVersion = "stale_version"
 	CodeCritico      = "critico_nao_confirmado"
+	CodePlanoEspera  = "plano_em_espera" // plano 190: série, recurso ocupado ou dependência pendente
 )
 
 func invalid(f string, a ...any) error { return &InvalidError{fmt.Sprintf(f, a...)} }

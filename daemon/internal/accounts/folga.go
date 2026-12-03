@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"time"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
 )
@@ -69,4 +70,32 @@ func (s *Service) Name(id string) string {
 		return label(id, e)
 	}
 	return ""
+}
+
+// Reabertura (plano 144) diz quando a janela de cota da conta reabre: o maior resets_at entre as janelas já cheias (100%); sem janela
+// cheia na leitura (a leitura pode estar atrasada em relação ao 429), o resets_at da janela de 5 h. Sem horário lido → ok=false.
+func (s *Service) Reabertura(ctx context.Context, id string) (time.Time, bool) {
+	e, ok := s.Reg.Get(id)
+	if !ok {
+		return time.Time{}, false
+	}
+	a := s.one(ctx, id, e, 0, true)
+	var cheia time.Time
+	for _, w := range []api.QuotaWindow{a.Window5h, a.Window7d} {
+		if w.UsedPct < 100 || w.ResetsAt == nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, *w.ResetsAt); err == nil && t.After(cheia) {
+			cheia = t
+		}
+	}
+	if !cheia.IsZero() {
+		return cheia, true
+	}
+	if a.Window5h.ResetsAt != nil {
+		if t, err := time.Parse(time.RFC3339, *a.Window5h.ResetsAt); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }

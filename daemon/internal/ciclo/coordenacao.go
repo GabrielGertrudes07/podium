@@ -56,6 +56,8 @@ const (
 	EvPRInformado       = "pr_informado"
 	EvRevisaoPublicada  = "revisao_publicada"
 	EvPlanoConcluido    = "plano_concluido"
+	EvPlanoEspera       = "plano_em_espera"  // plano 190: o plano não abriu, com o motivo
+	EvPlanoSemCampos    = "plano_sem_campos" // plano 190: plano antigo (sem Recursos/Depende de) abriu só com aviso
 	maxCampoCoordenacao = 400
 )
 

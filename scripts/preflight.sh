@@ -84,6 +84,10 @@ verificar_contrato_gerado() { # plano 71: docs/types.ts e a tabela de rotas do d
 quarentena_e2e() { # roda o playwright com relatório JSON e confere a quarentena
   local rel; rel="$(mktemp /tmp/pfpwXXXXXX)"
   local rc=0
+  # plano 265: o chat-celular usa o Chromium do Playwright; sem ele o e2e falha por ambiente (idempotente, sem download se já existe)
+  # lote 15: o cache padrão (~/Library/Caches/ms-playwright) sumia no meio da suíte (reproduz na main limpa); pasta própria fora dele
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/podium-playwright}"
+  (cd "$RAIZ/app" && npx playwright install chromium >/dev/null 2>&1) || echo "aviso: playwright install chromium falhou (sem rede?)" >&2
   (cd "$RAIZ/app" && PLAYWRIGHT_JSON_OUTPUT_NAME="$rel" npx playwright test --reporter=list,json) || rc=$?
   # sempre confere o relatório (mesmo com saída 0): erro geral, spec que não carrega ou 0 testes executados = falha
   if node "$RAIZ/scripts/lib/e2e-quarentena.mjs" "$rel" "$RAIZ/scripts/e2e-quarentena.txt" "$rc"; then rm -f "$rel"; return 0; fi

@@ -18,6 +18,7 @@ import (
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/accounts"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/agentbin"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/ajuste"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/anexo"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/automacao"
@@ -25,16 +26,21 @@ import (
 	"github.com/GabrielGertrudes07/podium/daemon/internal/ciclo"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/codex"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/conectores"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/cost"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/deploy"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/fake"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/funcionario"
 	gitpkg "github.com/GabrielGertrudes07/podium/daemon/internal/git"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/hook"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/launcher"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/orchestrator"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/pedidos"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/preview"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/push"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/queue"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/reinicio"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/renew"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/search"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/server"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/session"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/status"
@@ -176,6 +182,7 @@ func runFake(addr string) {
 		log.Fatalf("podiumd: %v", err)
 	}
 	f := fake.New(fake.Options{Token: token, TickEvery: 5 * time.Second, AnexosDir: filepath.Join(dir, "anexos"), WebDir: os.Getenv("PODIUM_WEB_DIR"), AddrForLink: addr, SemAgente: os.Getenv("PODIUM_FAKE_SEM_AGENTE") == "1", ChatSeed: os.Getenv("PODIUM_FAKE_CHAT") == "1"})
+	fakeSaiComPai()
 	go f.Run(make(chan struct{}))
 	log.Printf("podiumd --fake: dados de exemplo, nada é persistido; token em %s", filepath.Join(dir, "token"))
 	log.Printf("podiumd %s ouvindo em %s", api.Version, addr)
@@ -233,6 +240,10 @@ func runDaemon(addr string) {
 	accSvc, err := abrirContas(dir, cus)
 	if err != nil {
 		log.Fatalf("podiumd: contas: %v", err)
+	}
+	if os.Getenv("PODIUM_BUSCA_CONTEUDO") != "0" { // plano 147: busca no texto das conversas (PODIUM_BUSCA_CONTEUDO=0 desliga a indexação)
+		cus.ix = &search.Indexador{Store: st, Mask: session.MaskSecrets,
+			Transcript: func(x store.Session) string { return claudeTranscript(accSvc.Login(x.Account).ClaudeConfigDir, x) }}
 	}
 	// Orquestradoras (plano 04): token de escopo por sessão e config do MCP em <dir>/mcp (modo 700)
 	scopes := orchestrator.NewScopes(0)
@@ -324,6 +335,10 @@ func runDaemon(addr string) {
 	})
 	funcOpts.ClaudeBin = claudeBin
 	funcSvc := funcionario.New(funcOpts)
+	previas, err := preview.Novo(preview.Opcoes{Dir: filepath.Join(dir, "previews")}) // plano 180: recolhe as órfãs de um daemon anterior
+	if err != nil {
+		log.Fatalf("podiumd: prévias: %v", err)
+	}
 	var hooksSaude atomic.Pointer[func() hook.Saude] // preenchido quando o servidor de hooks sobe (depois do manager)
 	mgr = session.New(st, session.Options{
 		// plano 33: sem o canal de hooks o estado das sessões é desconhecido e o daemon não digita nada no terminal da mãe
@@ -338,16 +353,19 @@ func runDaemon(addr string) {
 			Icones:      conectores.NovoIcones(filepath.Join(dir, "cache", "icones")),
 			ConfigDir:   func(account string) string { return expandHome(accSvc.Login(account).ClaudeConfigDir) },
 		},
-		Ciclo:        cicloSvc,
-		PastaEstado:  func(ctx context.Context, x store.Session) string { return cicloSvc.PastaDe(ctx, x.ID) },
-		CheckAccount: accSvc.Check,
-		ContaLivre:   accSvc.Livre,
-		ContaNome:    func(id string) string { return accSvc.Name(id) },
-		OnLink:       cus.Link,
+		Ciclo:           cicloSvc,
+		PastaEstado:     func(ctx context.Context, x store.Session) string { return cicloSvc.PastaDe(ctx, x.ID) },
+		CheckAccount:    accSvc.Check,
+		ResolverConta:   accSvc.Resolver,
+		ContaLivre:      accSvc.Livre,
+		ContaNome:       func(id string) string { return accSvc.Name(id) },
+		ReaberturaConta: accSvc.Reabertura,
+		OnLink:          cus.Link,
 		OnEnded: func(id string) {
 			if fila != nil {
 				fila.SessionEnded(id)
 			}
+			previas.AoEncerrarSessao(id)                                        // plano 180: derruba a prévia do app do worktree (pelo PID salvo)
 			launcher.RemoverSettingsMCP(filepath.Join(dir, "mcp-settings"), id) // leva a URL do remoto, que pode ter chave
 			cicloSvc.AoEncerrar(context.Background(), id)                       // plano 91.6: vaga e dependências mudam; a fila de planos reavalia
 		},
@@ -368,7 +386,8 @@ func runDaemon(addr string) {
 			return fila.PedirPastaExterna(ctx, id, root)
 		},
 		// plano 109/112: vigia de CI e revisão automática do PR reportado; cartão "CI falhou: reabrir?" na mãe (item da fila tipo automacao)
-		PRVigias: true,
+		PRVigias:      true,
+		PRComentarios: true,
 		PedirReaberturaCI: func(ctx context.Context, mae, comando, chave string) (api.QueueItem, bool, error) {
 			if fila == nil {
 				return api.QueueItem{}, false, errors.New("fila indisponível")
@@ -405,7 +424,24 @@ func runDaemon(addr string) {
 			}
 			return out, err
 		},
-		Transcript:   func(x store.Session) string { return claudeTranscript(accSvc.Login(x.Account).ClaudeConfigDir, x) },
+		Transcript: func(x store.Session) string { return claudeTranscript(accSvc.Login(x.Account).ClaudeConfigDir, x) },
+		PrecoSubagente: func(model string, in, out, cr, w5, w1 int64) (float64, bool) { // plano 151
+			if cus.prices == nil {
+				return 0, false
+			}
+			return cus.prices.Cost(model, cost.Usage{In: in, Out: out, CacheRead: cr, CacheWrite5m: w5, CacheWrite1h: w1})
+		},
+		LateralBin: func(x store.Session) (string, []string, error) { // plano 153
+			p, err := agentbin.Resolve("claude", "")
+			if err != nil {
+				return "", nil, err
+			}
+			var env []string
+			if d := expandHome(accSvc.Login(x.Account).ClaudeConfigDir); d != "" {
+				env = append(env, "CLAUDE_CONFIG_DIR="+d)
+			}
+			return p, env, nil
+		},
 		MaxChildren:  maxChildren(),
 		StallAfter:   stallAfter(),
 		BgStallAfter: bgStallAfter(),
@@ -482,6 +518,14 @@ func runDaemon(addr string) {
 		return n, nil
 	}
 	mgrAuto = func() string { return mgr.OrquestracaoAutomatica(context.Background()) }
+	// Plano 210: tabela de ajustes (Configurações v2). Traz para ela, ao subir, o que a meta já tem (rollback seguido de avanço).
+	ajusteSvc, err := ajuste.New(ajuste.Options{DB: st.DB(), Publish: mgr.Publish, VersaoPodium: api.Version})
+	if err != nil {
+		log.Fatalf("ajustes: %v", err)
+	}
+	if err := ajusteSvc.Sincronizar(context.Background()); err != nil {
+		log.Printf("ajustes: não consegui sincronizar a meta na subida: %v", err)
+	}
 	// Plano 91.1: motor único das ações automáticas (preferência por tipo, 1ª vez pergunta ao dono, porquê registrado pelo daemon).
 	autoSvc := automacao.New(automacao.Options{Prefs: st, Evento: st.AddEvent, Publish: mgr.Publish,
 		Pasta: func(ctx context.Context, sessionID, esforco string) (string, error) {
@@ -528,7 +572,8 @@ func runDaemon(addr string) {
 		Enviar: mgr.Input,
 		Exec:   ciclo.ExecReal, // plano 78: gh, git e pnpm da via rápida
 	})
-	cicloSvc.LigarDecisora() // plano 91.10: ESTADO.md por esforço e decisoras curtas nos gatilhos
+	mgr.LigarEntrega(cicloSvc.ResultadoDoPlano) // plano 195: confere diff, PR, Resultado e comando rápido antes de encerrar a executora que concluiu
+	cicloSvc.LigarDecisora()                    // plano 91.10: ESTADO.md por esforço e decisoras curtas nos gatilhos
 	autoSvc.Executor(api.AutoAbrirPlanos, func(ctx context.Context, p automacao.Pedido) error { return cicloSvc.AbrirAprovado(ctx, p.Alvo) })
 	autoSvc.Executor(api.AutoMergearLote, func(ctx context.Context, p automacao.Pedido) error { return cicloSvc.MergearAprovado(ctx, p.Alvo) })
 	autoSvc.Executor(api.AutoIntegradora, func(ctx context.Context, p automacao.Pedido) error { return cicloSvc.IntegrarAprovado(ctx, p.Alvo) })
@@ -622,6 +667,15 @@ func runDaemon(addr string) {
 			return len(l) + f, err
 		},
 		Start: func() (awake.Proc, error) { return awake.StartCaffeinate(os.Getpid()) },
+		// Plano 217: ajuste "sistema.repouso_automatico" (padrão ligado). Falha ao ler o ajuste mantém ligado: o comportamento de sempre.
+		Enabled: func(ctx context.Context) bool {
+			c, err := ajusteSvc.Config(ctx, "")
+			if err != nil {
+				return true
+			}
+			v, ok := c.Valores["sistema.repouso_automatico"].Valor.(bool)
+			return !ok || v
+		},
 	}
 	// Plano 32: chave "Tela acesa" (caffeinate -d próprio, à parte do repouso automático acima). O desejo do dono
 	// fica no SQLite; se estava ligada, religa agora. Falha ao ler o banco não impede o daemon de subir.
@@ -645,6 +699,12 @@ func runDaemon(addr string) {
 			pushSvc.Notify(push.HooksCaidos, "hooks-caidos-"+time.Now().UTC().Format(time.RFC3339))
 		}
 	})
+	// plano 181: deploy como ação (trava por alvo, autorização por sessão, saúde); só o dono dispara, nada roda sozinho sem autorização
+	deploySvc, err := deploy.New(deploy.Options{Dir: filepath.Join(dir, "deploy"), Sessoes: mgr.DeployFonte()})
+	if err != nil {
+		log.Fatalf("podiumd: deploy: %v", err)
+	}
+	mgr.AoEncerrar(deploySvc.SessaoEncerrada)
 	monitor, iniciadoEm := versao.NovoMonitor(), time.Now().UTC()
 	saude := func() api.Saude {
 		out := montarSaude(hs.Saude(), monitor, iniciadoEm, mgr, backupVigia.Saude())
@@ -672,12 +732,15 @@ func runDaemon(addr string) {
 				return err == nil && s.ParentID != nil && !s.Orphan
 			})
 		}},
-		{Nome: "pós-subida", Run: vigia.PosSubida}, // plano 75: confere hooks_ok e versão após reinício por dreno
+		{Nome: "pós-subida", Run: vigia.PosSubida},                                                         // plano 75: confere hooks_ok e versão após reinício por dreno
+		{Nome: "deploy automático", Run: func(ctx context.Context) { deploySvc.Vigiar(ctx, time.Minute) }}, // plano 181: só sessões autorizadas
 	}, nil)
-	rotas := depsRotas{cus: cus, funcSvc: funcSvc, tela: tela, mgr: mgr, vigia: vigia, autoSvc: autoSvc, cicloSvc: cicloSvc,
-		accSvc: accSvc, fila: fila, pushSvc: pushSvc, addr: addr, credsDir: credenciaisDir()}
+	pedidosSvc := pedidos.New(st, pedidos.Options{PR: mgr.PRDaSessao, Rodando: func() string { return monitor.Rodando.Revisao }}) // plano 178
+	rotas := depsRotas{pedidosSvc: pedidosSvc, cus: cus, funcSvc: funcSvc, tela: tela, repouso: repouso, mgr: mgr, db: st.DB(), vigia: vigia, autoSvc: autoSvc, ajusteSvc: ajusteSvc, cicloSvc: cicloSvc,
+		accSvc: accSvc, fila: fila, pushSvc: pushSvc, addr: addr, credsDir: credenciaisDir(), previas: previas, st: st, deploy: deploySvc}
 
 	srv := listen(addr, server.New(mgr, server.Options{Token: token, MountRemote: montarRemoto(rm), Edge: rm.Edge,
+		Contas: accSvc.List, ContaLivre: accSvc.Livre, // plano 259: conta da executora = a da mãe, salvo se cheia
 		Saude: saude,
 		OnReport: func(ctx context.Context, id string, r api.ReportRequest) {
 			cicloSvc.AoReportar(ctx, id, r.Concluida, r.PR)
@@ -688,7 +751,9 @@ func runDaemon(addr string) {
 		AnexosDir:     anexosDir,
 		MountQueue:    montar(montadoresFila(rotas)),
 		MountAccounts: func(mux *http.ServeMux) { accounts.RegisterRoutes(mux, accSvc) },
-		Auth:          func(next http.Handler) http.Handler { return orchestrator.Guard(token, scopes, mgr, next) }}).Handler())
+		Auth: func(next http.Handler) http.Handler {
+			return ajuste.EspelharLegado(ajusteSvc, orchestrator.Guard(token, scopes, mgr, next)) // plano 210: rotas antigas espelham no ajuste
+		}}).Handler())
 	cicloSvc.RetomarGatilhos(context.Background()) // plano 20: a fila de gatilhos pendentes sobrevive ao reinício
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -705,6 +770,7 @@ func runDaemon(addr string) {
 		log.Fatalf("podiumd: %v", err)
 	}
 	cstop()
+	previas.Fechar()  // plano 180: as prévias dos worktrees caem junto (grupo de processos pelo PID salvo)
 	esperarServicos() // mata os scripts de funcionários que ainda rodam (o grupo de processos inteiro) antes de sair
 	repouso.Close()
 	tela.Close()

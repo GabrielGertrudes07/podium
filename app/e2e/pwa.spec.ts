@@ -42,7 +42,7 @@ test.beforeAll(async () => {
   const bin = join(tmp, "podiumd");
   execFileSync("go", ["build", "-o", bin, "./cmd/podiumd"], { cwd: daemonDir });
   addr = `127.0.0.1:${await freePort()}`;
-  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist") }, stdio: "ignore" });
+  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist") }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;
@@ -105,17 +105,19 @@ test("celular: lista as sessões, sem rolagem horizontal, com alvos de toque de 
   if (capturas) await cel.screenshot({ path: join(capturas, "celular-sessoes.png") });
 });
 
-test("celular: aprova um pedido da fila (daemon decide) e o item some", async () => {
-  await cel.getByRole("button", { name: /^Fila/ }).click();
-  const item = cel.getByTestId("item-fila").filter({ hasText: "docker compose up -d painel" });
+test("celular: aprova um pedido da sessão que espera (daemon decide) e o item some", async () => {
+  // plano 175: não há aba Fila; a sessão que espera o dono tem o pedido no cartão dela
+  await cel.getByRole("list", { name: "Sessões" }).getByRole("button", { name: /04c · deploy do Painel/ }).click();
+  const item = cel.getByText("docker compose up -d painel").first();
   await expect(item).toBeVisible();
   if (capturas) await cel.screenshot({ path: join(capturas, "celular-fila.png") });
-  await item.getByRole("button", { name: "Aprovar" }).click();
+  await cel.getByRole("button", { name: /^(Aprovar|Permitir uma vez)$/ }).first().click();
   await expect(item).toHaveCount(0);
 });
 
-test("celular: a pergunta só se responde no terminal e abre a conversa de uma sessão ativa para mandar prompt", async () => {
-  await expect(cel.getByText(/só se responde no terminal/).first()).toBeVisible();
+test("celular: abre a conversa de uma sessão ativa para mandar prompt", async () => {
+  // plano 175: a pergunta que só se responde no terminal vivia na aba Fila, removida; recarrega para sair da sessão do teste anterior
+  await cel.goto(`http://${addr}/`);
   await cel.getByRole("button", { name: "Sessões" }).click();
   await cel.getByRole("list", { name: "Sessões" }).getByRole("button").filter({ hasText: "ativa" }).first().click();
   await expect(cel.getByTestId("conversa")).toBeVisible();

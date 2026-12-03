@@ -397,3 +397,40 @@ func TestContaItemExigeContaDoProvedorInstalado(t *testing.T) {
 		})
 	}
 }
+
+// contasDetecta é um contas que também enxerga o que já está logado neste Mac (plano 197).
+type contasDetecta struct {
+	contas
+	achadas []api.AccountSuggestion
+}
+
+func (c *contasDetecta) Suggestions(context.Context) []api.AccountSuggestion { return c.achadas }
+
+// Plano 197: com HOME falso e o agente logado na pasta padrão, o item "conta" segue "falta" (nada foi cadastrado),
+// mas passa a carregar a conta detectada para o app oferecer "usar esta conta".
+func TestContaDetectadaNaoCadastrada(t *testing.T) {
+	ambiente(t)
+	c := &contasDetecta{achadas: []api.AccountSuggestion{
+		{Provider: api.ProviderAnthropic, Name: "Claude", Path: "~/.claude", Login: api.LoginOK},
+		{Provider: api.ProviderOpenAI, Name: "Codex", Path: "~/.codex", Login: api.LoginOut},
+		{Provider: api.ProviderAnthropic, Name: "Já", Path: "~/.outra", Login: api.LoginOK, Registered: true},
+	}}
+	it := item(t, (&Diagnostico{Contas: c, Addr: "127.0.0.1:7777", Version: "teste", Timeout: 3 * time.Second}).Executar(context.Background(), Opcoes{}), "conta")
+	if it.Estado != api.SetupFalta {
+		t.Fatalf("estado = %q, quero falta (nada cadastrado)", it.Estado)
+	}
+	if len(it.Sugestoes) != 1 || it.Sugestoes[0].Name != "Claude" {
+		t.Fatalf("só a conta logada e ainda não cadastrada deve ser oferecida: %+v", it.Sugestoes)
+	}
+	if !strings.Contains(it.Mensagem, "detectada") {
+		t.Errorf("a mensagem deveria citar a conta detectada: %q", it.Mensagem)
+	}
+}
+
+func TestContaSemDetectorNaoQuebra(t *testing.T) {
+	ambiente(t)
+	it := item(t, novo(&contas{}).Executar(context.Background(), Opcoes{}), "conta")
+	if len(it.Sugestoes) != 0 {
+		t.Fatalf("sem detector não há sugestão: %+v", it.Sugestoes)
+	}
+}

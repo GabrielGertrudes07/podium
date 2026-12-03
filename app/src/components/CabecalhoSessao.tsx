@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { detalhesDaSessao } from "@/lib/detalhes";
 import { acompanhando, dicaSegundoPlano, esperandoSegundoPlano, motivoParada, ROTULO_SEGUNDO_PLANO, rotuloAcompanhando, STATUS_TEXT } from "@/lib/sessions";
 import { ContextMeter } from "./ContextMeter";
+import { FaixaRolavel } from "./FaixaRolavel";
 import { StatusDot } from "./StatusDot";
 import { TituloEditavel } from "./TituloEditavel";
 
@@ -67,7 +68,7 @@ export function CabecalhoSessao({ session: s, abas, abaAtual, onAba, editando, o
   const dicaSeg = dicaSegundoPlano(s, new Date());
   const dicaStatus = dicaSeg ? `${rotuloStatus}: ${dicaSeg}` : motivo ? `${rotuloStatus} (parou: ${motivo})` : rotuloStatus;
   return (
-    <div data-testid="cabecalho-sessao" data-tour="cabecalho-sessao" className="border-b border-border px-5 pb-2 pt-3.5">
+    <div data-testid="cabecalho-sessao" data-tour="cabecalho-sessao" className="px-5 pb-1 pt-3">
       <div data-testid="cabecalho-linha-1" className="flex items-center gap-3">
         <span data-testid="cabecalho-status" title={dicaStatus} className="flex-none">
           <StatusDot status={segundoPlano || seguindo > 0 ? "ativa" : s.status} rotulo={rotuloStatus} motivo={motivo} dica={dicaStatus} semCorte />
@@ -78,12 +79,12 @@ export function CabecalhoSessao({ session: s, abas, abaAtual, onAba, editando, o
         {acoes}
       </div>
       <div data-testid="cabecalho-abas" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <div ref={lista} role="tablist" aria-label="Painel da sessão" className="relative flex max-w-full flex-none gap-1 overflow-x-auto rounded-full bg-muted p-1 md:inline-flex">
+        <FaixaRolavel faixaRef={lista} role="tablist" aria-label="Painel da sessão" externoClassName="flex-none" className="scroll-x relative flex gap-1 rounded-full bg-superficie-2 p-1">
           <span
             ref={indicador}
             data-testid="aba-indicador"
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-1 left-0 top-1 rounded-full bg-card shadow-sm transition-transform [transition-duration:var(--dur-media)] ease-[var(--ease-podium)] motion-reduce:transition-none"
+            className="pointer-events-none absolute bottom-1 left-0 top-1 rounded-full bg-superficie-3 transition-transform [transition-duration:var(--dur-media)] ease-[var(--ease-podium)] motion-reduce:transition-none"
           />
           {abas.map((t) => (
             <button
@@ -100,12 +101,12 @@ export function CabecalhoSessao({ session: s, abas, abaAtual, onAba, editando, o
               {ROTULO_ABA[t]}
             </button>
           ))}
-        </div>
-        {proximoTurno && <span className="ml-auto">{proximoTurno}</span>}
+        </FaixaRolavel>
+        {proximoTurno && <span className="ml-auto opacity-60 transition-opacity hover:opacity-100 focus-within:opacity-100">{proximoTurno}</span>}
         <ContextMeter tokens={s.context_tokens} model={s.model} className={proximoTurno ? "" : "ml-auto"} />
       </div>
       {retomada && (
-        <p data-testid="selo-retomada-auto" className="mt-1.5 text-[11px] text-wait-text">
+        <p data-testid="selo-retomada-auto" className="mt-1.5 text-[11px] text-aviso-texto">
           {retomada}
         </p>
       )}

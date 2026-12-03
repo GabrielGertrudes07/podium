@@ -3,11 +3,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ChatEvent } from "@contrato/types";
 import { aplicarVarios, ESTADO_VAZIO } from "@/lib/chat/estado";
-import { Mensagens } from "./Mensagens";
+import { Mensagens, resumoDoAviso } from "./Mensagens";
 
 let seq = 0;
 const ev = (p: Partial<ChatEvent> & Pick<ChatEvent, "kind">): ChatEvent => ({ seq: ++seq, ts: "2026-11-29T12:00:00Z", turn: 1, ...p });
-const acoes = { decidir: vi.fn(), abrirFila: vi.fn() };
+const acoes = { decidir: vi.fn() };
 const props = { acoes, temMais: false, carregandoMais: false, onCarregarMais: () => {} };
 
 /** jsdom não tem layout: o teste dita a geometria da rolagem. */
@@ -274,5 +274,48 @@ describe("Mensagens", () => {
         globalThis.ResizeObserver = original;
       }
     });
+  });
+
+  // Plano 172: "[Podium] …" vira uma linha discreta; o texto completo continua a um clique.
+  it("aviso [Podium] é uma linha recolhida (primeira frase) e o texto completo aparece ao expandir", async () => {
+    seq = 0;
+    const u = userEvent.setup();
+    const longo = "[Podium] A executora do plano 172 terminou. Veja o PR em /Users/x/podium/.podium/esforcos/podium/172-plano.md e confira por leitura.";
+    const e = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "message", role: "user", blocks: [{ type: "text", text: longo }] })]);
+    render(<Mensagens {...props} estado={e} />);
+    const aviso = screen.getByTestId("aviso-podium");
+    expect(screen.queryByTestId("msg-usuario")).toBeNull();
+    const botao = aviso.querySelector("button")!;
+    expect(botao).toHaveTextContent("A executora do plano 172 terminou.");
+    expect(aviso.textContent).not.toContain("/Users/x/podium");
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+    await u.click(botao);
+    expect(screen.getByText(longo)).toBeTruthy();
+  });
+
+  it("resumoDoAviso: tira o prefixo, corta na primeira frase e limita o tamanho", () => {
+    expect(resumoDoAviso("[Podium] Oi. Resto")).toBe("Oi.");
+    expect(resumoDoAviso("[Podium] sem ponto final\noutra linha")).toBe("sem ponto final");
+    expect(resumoDoAviso("[Podium] " + "a".repeat(200)).length).toBe(90);
+  });
+
+  it("mensagem comum do dono continua bolha (e não vira aviso)", () => {
+    seq = 0;
+    const e = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "message", role: "user", blocks: [{ type: "text", text: "oi [Podium] no meio" }] })]);
+    render(<Mensagens {...props} estado={e} />);
+    expect(screen.getByTestId("msg-usuario")).toBeTruthy();
+    expect(screen.queryByTestId("aviso-podium")).toBeNull();
+  });
+
+  it("aviso [Podium] que pede ação abre sozinho; o informativo fica recolhido", () => {
+    seq = 0;
+    const pede = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "message", role: "user", blocks: [{ type: "text", text: "[Podium] A filha 3 precisa de você: aprove a permissão." }] })]);
+    const { unmount } = render(<Mensagens {...props} estado={pede} />);
+    expect(screen.getByTestId("aviso-podium").querySelector("button")!.getAttribute("aria-expanded")).toBe("true");
+    unmount();
+    seq = 0;
+    const info = aplicarVarios(ESTADO_VAZIO, [ev({ kind: "message", role: "user", blocks: [{ type: "text", text: "[Podium] A filha 3 concluiu. Tudo certo." }] })]);
+    render(<Mensagens {...props} estado={info} />);
+    expect(screen.getByTestId("aviso-podium").querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
   });
 });

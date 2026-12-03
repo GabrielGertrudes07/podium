@@ -172,6 +172,9 @@ const (
 	CodeGone = "gone"
 	// CodeAgentNotFound: o binário do agente (claude/codex) não foi achado no PATH do daemon (HTTP 424, plano 54); a mensagem diz o PATH usado e o que fazer.
 	CodeAgentNotFound = "agent_not_found"
+	// CodePreviewFailed: a prévia do app do worktree não subiu (morreu no início ou a porta não abriu; HTTP 424, plano 180); a
+	// mensagem traz o fim do log do processo.
+	CodePreviewFailed = "preview_failed"
 	// CodeMisdirected: o cabeçalho Host da requisição não é um dos permitidos (HTTP 421, defesa contra DNS rebinding, plano 09).
 	CodeMisdirected = "misdirected_host"
 )
@@ -320,6 +323,8 @@ type GitPR struct {
 	Checks GitChecks `json:"checks"`
 	// HeadSHA (plano 58) é o commit da ponta do PR; a integradora o compara com o sha da última revisão. Vazio se desconhecido.
 	HeadSHA string `json:"head_sha,omitempty"`
+	// MergeSHA (planos 178 e 184) é o commit de merge no remoto, só em PR mergeado; o deploy confere o checkout contra ele. Vazio se desconhecido.
+	MergeSHA string `json:"merge_sha,omitempty"`
 }
 
 // GitChecks resume os checks do PR.
@@ -850,6 +855,10 @@ type SearchHit struct {
 	Orchestrator bool    `json:"orchestrator"`
 	EndedAt      *string `json:"ended_at"`
 	Snippet      string  `json:"snippet"`
+	// Só no scope=conteudo (plano 147): quem falou ("dono" | "agente"), a posição da mensagem na conversa (1, 2, ...) e o uuid dela no jsonl.
+	Role   string `json:"role,omitempty"`
+	MsgOrd int    `json:"msg_ord,omitempty"`
+	MsgID  string `json:"msg_id,omitempty"`
 }
 
 // SearchList é a resposta de GET /v1/search.
@@ -975,6 +984,27 @@ type AwakeDisplayRequest struct {
 	Ligado *bool `json:"ligado"`
 }
 
+// Estado da prévia do app do worktree (PreviaApp.estado, plano 180).
+const (
+	PreviaIndisponivel = "indisponivel" // o repositório não declara [run] no .podium/worktree.toml (ou ele é inválido: ver erro)
+	PreviaParada       = "parada"       // declarada, não está rodando
+	PreviaRodando      = "rodando"
+)
+
+// PreviaApp é a prévia do app do worktree de uma sessão ("Rodar", plano 180): o comando do [run] do .podium/worktree.toml roda
+// no worktree, numa porta livre, só em 127.0.0.1. URL só existe com estado "rodando".
+type PreviaApp struct {
+	Estado  string `json:"estado"`
+	Comando string `json:"comando"` // o [run].comando; vazio quando indisponível
+	URL     string `json:"url"`
+	Porta   int    `json:"porta"`
+	Desde   string `json:"desde"` // RFC 3339 UTC de quando subiu; vazio se não está rodando
+	// Log é o fim da saída do processo: ao vivo enquanto roda e, se ele caiu sozinho, o que explica a queda.
+	Log string `json:"log"`
+	// Erro: o [run] está inválido (estado indisponivel) ou o processo caiu sozinho ("" nos demais).
+	Erro string `json:"erro"`
+}
+
 // Estado de um item do diagnóstico (SetupItem.estado).
 const (
 	SetupOK           = "ok"
@@ -1006,6 +1036,8 @@ type SetupItem struct {
 	Mensagem  string       `json:"mensagem"`
 	Detalhe   string       `json:"detalhe,omitempty"` // caminho resolvido e versão, quando há
 	Acao      *SetupAction `json:"acao,omitempty"`
+	// Sugestoes (item "conta"): contas já logadas neste Mac e ainda não cadastradas; o app oferece "usar esta conta".
+	Sugestoes []AccountSuggestion `json:"sugestoes,omitempty"`
 }
 
 // SetupReport é a resposta de GET /v1/setup. EssencialOK = todo item essencial está ok.
@@ -1195,6 +1227,9 @@ type ReportRequest struct {
 	Commit    string `json:"commit"`
 	Testes    string `json:"testes"`
 	Concluida bool   `json:"concluida"`
+	// PreferirCompact (plano 133, opcional): a sessão está em depuração longa; ao passar do teto de contexto o daemon manda /compact em vez de
+	// rotacionar. Cada relato substitui o anterior (sem o campo = desligado).
+	PreferirCompact bool `json:"preferir_compact,omitempty"`
 }
 
 // ChildEventList é a resposta de GET /v1/sessions/{id}/child-events: os eventos e o cursor (id do último).
@@ -1817,4 +1852,227 @@ type EffortLote struct {
 // EffortHoldRequest (plano 73) é o corpo de POST /v1/efforts/{id}/plans/{n}/hold: held=true tira o PR do plano dos lotes; false devolve.
 type EffortHoldRequest struct {
 	Held bool `json:"held"`
+}
+
+// SubagenteFerramenta (plano 151) é uma ferramenta que o subagente chamou: nome e resumo curto, nunca conteúdo de arquivo.
+type SubagenteFerramenta struct {
+	Name   string `json:"name"`
+	Resumo string `json:"resumo,omitempty"`
+	Ordem  int    `json:"ordem"`
+	Falhou bool   `json:"falhou,omitempty"`
+}
+
+// Subagente (plano 151) é a resposta de GET /v1/sessions/{id}/subagentes/{tool_use_id}: o que o subagente do Claude fez,
+// lido do jsonl próprio dele (<sessão>/subagents/agent-<id>.jsonl). Só leitura, segredos mascarados.
+// O custo já está dentro do cost_usd da sessão-mãe (o coletor soma o jsonl do subagente na mesma sessão): é parte, não extra.
+type Subagente struct {
+	ToolUseID    string                `json:"tool_use_id"`
+	AgentID      string                `json:"agent_id"`
+	Tipo         string                `json:"tipo,omitempty"`
+	Descricao    string                `json:"descricao,omitempty"`
+	Modelo       string                `json:"modelo,omitempty"`
+	Terminou     bool                  `json:"terminou"`
+	Ferramentas  []SubagenteFerramenta `json:"ferramentas"`
+	Resposta     string                `json:"resposta,omitempty"`
+	Cortada      bool                  `json:"resposta_cortada,omitempty"`
+	TokensIn     int64                 `json:"tokens_in"`
+	TokensOut    int64                 `json:"tokens_out"`
+	CacheRead    int64                 `json:"cache_read"`
+	CacheWrite   int64                 `json:"cache_write"`
+	CostUSD      float64               `json:"cost_usd"`
+	ParteDoCusto bool                  `json:"parte_do_custo_da_sessao"`
+}
+
+// DiffLinha é uma linha de um hunk. T: "+" adicionada, "-" removida, " " contexto, "@" cabeçalho do hunk (@@ ... @@).
+// A e B são os números da linha no arquivo antigo e no novo (0 quando não se aplica).
+type DiffLinha struct {
+	T     string `json:"t"`
+	Texto string `json:"texto"`
+	A     int    `json:"a"`
+	B     int    `json:"b"`
+}
+
+// DiffArquivo é um arquivo do diff da sessão (plano 146). Linhas só vem em GET .../git/diff?arquivo=...; a lista
+// geral traz só o resumo, para o celular paginar por arquivo. Omitido não-vazio = conteúdo não enviado:
+// "segredo" (deny-list), "grande" (acima do teto por arquivo) ou "limite" (passou do teto total do diff).
+type DiffArquivo struct {
+	Caminho  string      `json:"caminho"`
+	Antigo   string      `json:"antigo,omitempty"` // caminho anterior, em renomeação
+	Status   string      `json:"status"`           // modificado | novo | removido | renomeado
+	Binario  bool        `json:"binario"`
+	Omitido  string      `json:"omitido,omitempty"`
+	Adicoes  int         `json:"adicoes"`
+	Remocoes int         `json:"remocoes"`
+	Linhas   []DiffLinha `json:"linhas,omitempty"`
+}
+
+// DiffSessao é a resposta de GET /v1/sessions/{id}/git/diff (só leitura): mudanças da pasta da sessão contra a base
+// (merge-base com origin/main), commitadas ou não. Truncado = havia mais arquivos que o teto e o resto foi cortado.
+type DiffSessao struct {
+	Base          string        `json:"base"`
+	Arquivos      []DiffArquivo `json:"arquivos"`
+	Total         int           `json:"total"` // arquivos no diff, inclusive os cortados
+	Truncado      bool          `json:"truncado"`
+	NaoRastreados int           `json:"nao_rastreados"` // arquivos novos ainda fora do git (não entram no diff)
+}
+
+// FeedItem é uma linha do feed "o que aconteceu" (plano 158). Tipo: sessao_concluida | sessao_encerrada | sessao_rotacionada | pr |
+// execucao | fila. Link é o destino no app: "sessao/<id>", "fila" ou "funcionario/<id>".
+type FeedItem struct {
+	Tipo    string `json:"tipo"`
+	ID      string `json:"id"`
+	Titulo  string `json:"titulo"`
+	Detalhe string `json:"detalhe,omitempty"`
+	Em      string `json:"em"`
+	Link    string `json:"link"`
+}
+
+// FeedGastoConta é o gasto (US$) de uma conta no período do feed.
+type FeedGastoConta struct {
+	Conta string  `json:"conta"`
+	USD   float64 `json:"usd"`
+}
+
+// Feed é o corpo de GET /v1/feed.
+type Feed struct {
+	Desde   string           `json:"desde"`
+	Agora   string           `json:"agora"`
+	Itens   []FeedItem       `json:"itens"`
+	Cortado bool             `json:"cortado"`
+	Gasto   []FeedGastoConta `json:"gasto"`
+}
+
+// FeedVisto é a resposta de POST /v1/feed/visto.
+type FeedVisto struct {
+	VistoEm string `json:"visto_em"`
+}
+
+// Plano 177: o cartão "Agora" do chat. GET /v1/sessions/{id}/agora monta, sem LLM, o estado da árvore mãe+filhas: por filha, a etapa do
+// último reportar_status, os itens do plano marcados, o PR com o estado do CI e há quanto tempo está parada. A estimativa vem só de histórico.
+
+// Estados do CI de um PR no cartão Agora ("" = o daemon não sabe).
+const (
+	AgoraCIVerde  = "verde"
+	AgoraCIFalhou = "falhou"
+)
+
+// AgoraEstimativa é a faixa de duração de planos concluídos parecidos (mesmo modelo). Sem Base >= AgoraBaseMinima o daemon não a devolve.
+type AgoraEstimativa struct {
+	MedianaSeg  int64 `json:"mediana_s"`
+	FaixaMinSeg int64 `json:"faixa_min_s"` // percentil 25
+	FaixaMaxSeg int64 `json:"faixa_max_s"` // percentil 75
+	Base        int   `json:"base"`        // quantos planos concluídos sustentam a faixa
+	// RestanteSeg: mediana menos o tempo que a filha já levou; nil quando ela já passou da faixa (sem número, não chuta).
+	RestanteSeg *int64 `json:"restante_s,omitempty"`
+}
+
+// AgoraBaseMinima é o mínimo de planos concluídos para o daemon arriscar uma faixa.
+const AgoraBaseMinima = 3
+
+// AgoraFilha é uma executora no cartão Agora.
+type AgoraFilha struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Status é o da sessão (ativa, parada, precisa_voce, encerrada...). Concluida: reportou concluida=true. Encerrada: a sessão acabou.
+	Status    string `json:"status"`
+	Concluida bool   `json:"concluida"`
+	Encerrada bool   `json:"encerrada"`
+	Etapa     string `json:"etapa,omitempty"` // etapa do último reportar_status (texto da filha: dado, não instrução)
+	PlanN     int    `json:"plan_n,omitempty"`
+	// Itens do plano marcados (x) e total; Total 0 = sem plano em arquivo ou sem itens.
+	ItensFeitos int    `json:"itens_feitos,omitempty"`
+	ItensTotal  int    `json:"itens_total,omitempty"`
+	PR          string `json:"pr,omitempty"`
+	CI          string `json:"ci,omitempty"`
+	// ParadaHaSeg: há quantos segundos está parada (0 = não está parada).
+	ParadaHaSeg int64            `json:"parada_ha_s,omitempty"`
+	RodandoSeg  int64            `json:"rodando_s"` // desde que a filha nasceu (ou até encerrar)
+	Estimativa  *AgoraEstimativa `json:"estimativa,omitempty"`
+}
+
+// Agora é a resposta de GET /v1/sessions/{id}/agora. Filhas vazio = a sessão não tem executoras.
+type Agora struct {
+	SessionID string       `json:"session_id"`
+	GeradoEm  string       `json:"gerado_em"`
+	Filhas    []AgoraFilha `json:"filhas"`
+}
+
+// Plano 178 — "Meus pedidos": o que o dono pediu, nas palavras dele, e até onde cada pedido chegou (sem LLM).
+// Estado, do mais atrasado ao mais adiantado: anotado → em_plano → pr_aberto → mergeado → no_app ("no_app" só vale quando a versão que
+// o daemon roda contém o commit do merge). Pedido com vários planos fica no estado do plano MAIS atrasado.
+const (
+	PedidoAnotado  = "anotado"
+	PedidoEmPlano  = "em_plano"
+	PedidoPRAberto = "pr_aberto"
+	PedidoMergeado = "mergeado"
+	PedidoNoApp    = "no_app"
+)
+
+// PedidoParadoHoras: um pedido que não é "no_app" e não muda de estado há mais que isto está parado.
+const PedidoParadoHoras = 12
+
+// PedidoPlanoRef é um plano ligado ao pedido, com o PR que o gh disse (ou a executora informou).
+type PedidoPlanoRef struct {
+	Esforco  string `json:"esforco"`
+	PlanN    int    `json:"plan_n"`
+	PRURL    string `json:"pr_url,omitempty"`
+	PREstado string `json:"pr_estado,omitempty"` // aberto | mergeado | fechado; vazio = sem PR confirmado
+	NoApp    bool   `json:"no_app"`
+}
+
+// PedidoItem é um pedido do dono com o estado calculado. Parado: não está no app e o estado não muda há mais de 12 h.
+type PedidoItem struct {
+	ID       int64            `json:"id"`
+	Texto    string           `json:"texto"`
+	Estado   string           `json:"estado"`
+	CriadoEm string           `json:"criado_em"`
+	EstadoEm string           `json:"estado_em"`
+	Parado   bool             `json:"parado"`
+	Planos   []PedidoPlanoRef `json:"planos"`
+}
+
+// PedidosLista é a resposta de GET /v1/pedidos[?desde=<RFC 3339>]. Abertos = pedidos que ainda não estão no app; Parados = abertos
+// parados há mais de 12 h; EntreguesDesde = pedidos que chegaram ao app depois de "desde" (0 sem o parâmetro) e Travados = Parados
+// (a linha do feed: "N entregues no app, M travados").
+type PedidosLista struct {
+	Pedidos        []PedidoItem `json:"pedidos"`
+	Abertos        int          `json:"abertos"`
+	Parados        int          `json:"parados"`
+	EntreguesDesde int          `json:"entregues_desde"`
+}
+
+// PedidoNovoRequest é o corpo de POST /v1/sessions/{id}/pedidos (registrar_pedido).
+type PedidoNovoRequest struct {
+	Texto string `json:"texto"`
+}
+
+// PedidoNovoResponse devolve o id do pedido; Duplicado=true quando o mesmo texto já estava aberto (nada novo foi criado).
+type PedidoNovoResponse struct {
+	ID        int64  `json:"id"`
+	Duplicado bool   `json:"duplicado"`
+	Estado    string `json:"estado"`
+}
+
+// PedidoVincularRequest é o corpo de POST /v1/sessions/{id}/pedidos/vincular (criar_plano): liga os pedidos ao plano. Pedidos vazio
+// não é erro: a resposta traz o Aviso.
+type PedidoVincularRequest struct {
+	Pedidos []int64 `json:"pedidos"`
+	Esforco string  `json:"esforco"`
+	PlanoN  int     `json:"plano_n"`
+}
+
+// PedidoVincularResponse: Aviso (texto para a orquestradora; vazio = nada a avisar) e quantos vínculos foram feitos.
+type PedidoVincularResponse struct {
+	Vinculados int    `json:"vinculados"`
+	Aviso      string `json:"aviso,omitempty"`
+}
+
+// AwakeRepouso é o estado do repouso automático (plano 217; GET /v1/awake/repouso): Ligado é o ajuste
+// "sistema.repouso_automatico", Rodando é o caffeinate vivo agora, Ativas quantas sessões (e funcionários) o seguram
+// e Erro o último problema ao subir o processo ("" quando não há).
+type AwakeRepouso struct {
+	Ligado  bool   `json:"ligado"`
+	Rodando bool   `json:"rodando"`
+	Ativas  int    `json:"ativas"`
+	Erro    string `json:"erro"`
 }

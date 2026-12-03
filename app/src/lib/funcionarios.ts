@@ -41,6 +41,7 @@ export const ROTULO_EXEC: Record<FuncionarioExecEstado, string> = {
   interrompida_reinicio: "interrompida (reinício)",
   perdida: "perdida",
   cancelada: "cancelada",
+  aguardando_aprovacao: "aguardando aprovação",
 };
 
 export type TomExec = "ok" | "neutro" | "aviso" | "erro";

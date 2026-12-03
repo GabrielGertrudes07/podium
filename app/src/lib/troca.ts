@@ -38,18 +38,6 @@ export function tituloDaTroca(tipo: TipoTroca): string {
   return tipo === "trocar_orquestradora" ? "Trocar a orquestradora por uma sessão nova" : "Continuar numa sessão nova";
 }
 
-/** Plano 22: de onde a sessão nova veio (guardado em memória a partir do evento session.rotated; o aviso some ao recarregar o app). */
-export interface Continuacao {
-  antigaId: string;
-}
-
-/** Acrescenta ao mapa nova → antiga a troca anunciada pelo evento (qualquer sessão, olhando ou não). Outro evento devolve o mesmo mapa. */
-export function registrarContinuacao(atual: Record<string, Continuacao>, ev: PodiumEvent): Record<string, Continuacao> {
-  if (ev.type !== "session.rotated" || !ev.data.new_id || !ev.data.old_id) return atual;
-  if (atual[ev.data.new_id]?.antigaId === ev.data.old_id) return atual;
-  return { ...atual, [ev.data.new_id]: { antigaId: ev.data.old_id } };
-}
-
 /**
  * Plano 22: o texto não enviado da sessão antiga vai junto para a nova (a troca roda com o app fechado ou com o dono em outra
  * sessão, e o rascunho ficaria preso numa sessão encerrada). Só move se a nova ainda não tem rascunho.

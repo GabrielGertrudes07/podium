@@ -35,8 +35,7 @@ pl="$app/Contents/Info.plist"
 for k in NSCameraUsageDescription NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription NSAudioCaptureUsageDescription ElectronAsarIntegrity; do
   plutil -extract "$k" raw "$pl" >/dev/null 2>&1 && falha "Info.plist ainda tem $k"
 done
-# plano 88 (G): o microfone fica (só o ditado do compositor o usa), com o texto do pedido em português
-plutil -extract NSMicrophoneUsageDescription raw "$pl" 2>/dev/null | grep -q 'botão de ditado' || falha "Info.plist sem o texto de NSMicrophoneUsageDescription do ditado"
+plutil -extract NSMicrophoneUsageDescription raw "$pl" >/dev/null 2>&1 && falha "Info.plist ainda tem NSMicrophoneUsageDescription"
 [ "$(plutil -extract CFBundleShortVersionString raw "$pl")" = "$(node -p "require('$raiz/app/package.json').version")" ] || falha "versão do app não vem de app/package.json"
 [ -f "$app/Contents/Resources/app/electron/main.cjs" ] && [ -f "$app/Contents/Resources/app/dist/index.html" ] || falha "cliente não copiado para Resources/app"
 grep -q '"main": "electron/main.cjs"' "$app/Contents/Resources/app/package.json" || falha "package.json do app sem main"
@@ -77,7 +76,7 @@ assinatura_tem "$outro" 'Identifier=br.com.exemplo.podium' || falha "atualizar n
 grep -q 'kickstart\|bootout\|bootstrap' "$tmp/chamadas" && falha "atualizar sem --reiniciar-daemon mexeu no launchd"
 grep -q 'NÃO reiniciado' "$tmp/saida4" || falha "atualizar não avisou que o daemon não foi reiniciado"
 plutil -extract NSCameraUsageDescription raw "$outro/Contents/Info.plist" >/dev/null 2>&1 && falha "app atualizado ainda tem NSCameraUsageDescription"
-plutil -extract NSMicrophoneUsageDescription raw "$outro/Contents/Info.plist" 2>/dev/null | grep -q 'botão de ditado' || falha "app atualizado perdeu o NSMicrophoneUsageDescription do ditado"
+plutil -extract NSMicrophoneUsageDescription raw "$outro/Contents/Info.plist" >/dev/null 2>&1 && falha "app atualizado ainda tem NSMicrophoneUsageDescription"
 # 5. --so-cliente (plano 78): troca só o dist do app instalado e o PWA; daemon, executável, electron/*.cjs e launchd ficam intactos
 bin_antes="$(shasum -a 256 "$dados/bin/podiumd" | cut -c1-64)"
 exe_antes="$(shasum -a 256 "$outro/Contents/MacOS/Podium" | cut -c1-64)"

@@ -20,6 +20,7 @@ type cicloFalso struct {
 	vinculos    []ciclo.Vinculo
 	vinculouEm  []int // quantas sessões o launcher já tinha aberto quando o vínculo foi gravado
 	erroPrepara error
+	semProposta bool // imita o ciclo real: esforço de planos em arquivo só aceita papel executar com PlanoArquivo
 	launcher    *fakeLauncher
 }
 
@@ -32,6 +33,9 @@ func (c *cicloFalso) Preparar(_ context.Context, req *api.CreateSessionRequest) 
 	}
 	if req.Papel == "" {
 		return nil, nil
+	}
+	if c.semProposta && !req.PlanoArquivo {
+		return nil, errors.New(`conflict: o esforço "x" não tem proposta aprovada`)
 	}
 	req.Model, req.Effort = "claude-sonnet-5-5", "medium" // o ciclo preenche os padrões do papel
 	return &ciclo.Vinculo{EffortID: "e1", Papel: req.Papel, PlanN: req.PlanN}, nil

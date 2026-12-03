@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { sess } from "@/test/fixtures";
 import { indexSessions } from "@/lib/sessions";
@@ -202,9 +202,49 @@ describe("SessionMenu — nova sessão nesta pasta (plano 13)", () => {
   });
 });
 
+describe("SessionMenu — nova sessão com resumo (plano 281)", () => {
+  it("aparece só com o callback, em sessão viva, e o aciona", async () => {
+    const onNova = vi.fn();
+    const { unmount } = render(<SessionMenu session={sess()} x={0} y={0} onClose={() => {}} />);
+    expect(screen.queryByRole("menuitem", { name: "Nova sessão com resumo" })).toBeNull();
+    unmount();
+    render(<SessionMenu session={sess()} x={0} y={0} onNovaComResumo={onNova} onClose={() => {}} />);
+    await userEvent.setup().click(screen.getByRole("menuitem", { name: "Nova sessão com resumo" }));
+    expect(onNova).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("título vazio (plano 13)", () => {
   it("o aria-label do menu usa Novo chat quando a sessão não tem título", () => {
     render(<SessionMenu session={sess({ title: "  " })} x={0} y={0} onClose={() => {}} />);
     expect(screen.getByRole("menu", { name: "Ações de Novo chat" })).toBeInTheDocument();
+  });
+
+  it("plano 268: 'Abrir terminal' e 'Meus pedidos' aparecem com as props e disparam a ação; sem as props não existem", async () => {
+    const onTerm = vi.fn();
+    const onPed = vi.fn();
+    render(<SessionMenu session={orqSem} x={0} y={0} onClose={() => {}} onAbrirTerminal={onTerm} onPedidos={onPed} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: /Abrir terminal/ }));
+    expect(onTerm).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<SessionMenu session={orqSem} x={0} y={0} onClose={() => {}} onAbrirTerminal={onTerm} onPedidos={onPed} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: /Meus pedidos/ }));
+    expect(onPed).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<SessionMenu session={orqSem} x={0} y={0} onClose={() => {}} />);
+    expect(screen.queryByRole("menuitem", { name: /Abrir terminal|Meus pedidos/ })).toBeNull();
+  });
+});
+
+describe("plano 269: Ver diff no menu ⋯", () => {
+  it("com onVerDiff o menu oferece 'Ver diff' e dispara a ação; sem ele, o item não existe", async () => {
+    const onVerDiff = vi.fn();
+    const s = sess({ folder: "/tmp/x", status: "parada" });
+    const { unmount } = render(<SessionMenu session={s} x={10} y={10} onClose={() => {}} onVerDiff={onVerDiff} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Ver diff" }));
+    expect(onVerDiff).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<SessionMenu session={s} x={10} y={10} onClose={() => {}} onRename={() => {}} />);
+    expect(screen.queryByRole("menuitem", { name: "Ver diff" })).not.toBeInTheDocument();
   });
 });

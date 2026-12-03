@@ -21,6 +21,8 @@ const (
 	FuncionarioFalhou
 	FuncionarioPausado
 	FuncionarioNaoRodou
+	// Plano 142: um agente espera a aprovação do dono. Texto fixo: o valor, o nome e o motivo ficam no app.
+	FuncionarioAprovar
 )
 
 // Mensagem é o corpo do push (lido pelo service worker, que mostra título/corpo e abre `url` no clique).
@@ -44,16 +46,31 @@ type Acao struct {
 
 // Mensagens é a lista fechada.
 var Mensagens = map[Kind]Mensagem{
-	PrecisaDeVoce:  {Titulo: "Podium", Corpo: "Precisa de você", URL: "/#fila"},
+	PrecisaDeVoce:  {Titulo: "Podium", Corpo: "Precisa de você", URL: "/"},
 	SessaoTerminou: {Titulo: "Podium", Corpo: "Sessão terminou", URL: "/"},
 	AprovarEsforco: {Titulo: "Podium", Corpo: "Plano para aprovar", URL: "/#esforcos"},
 	HooksCaidos:    {Titulo: "Podium", Corpo: "Hooks fora do ar: status e avisos não confiáveis", URL: "/"},
 
-	FuncionarioEntregou: {Titulo: "Podium", Corpo: "Um funcionário entregou um relatório", URL: "/#funcionarios"},
-	FuncionarioAlerta:   {Titulo: "Podium", Corpo: "Um funcionário precisa de você", URL: "/#funcionarios"},
-	FuncionarioFalhou:   {Titulo: "Podium", Corpo: "Um funcionário falhou", URL: "/#funcionarios"},
-	FuncionarioPausado:  {Titulo: "Podium", Corpo: "Um funcionário foi pausado", URL: "/#funcionarios"},
-	FuncionarioNaoRodou: {Titulo: "Podium", Corpo: "Um funcionário não rodou", URL: "/#funcionarios"},
+	FuncionarioEntregou: {Titulo: "Podium", Corpo: "Um agente entregou um relatório", URL: "/#funcionarios"},
+	FuncionarioAlerta:   {Titulo: "Podium", Corpo: "Um agente precisa de você", URL: "/#funcionarios"},
+	FuncionarioFalhou:   {Titulo: "Podium", Corpo: "Um agente falhou", URL: "/#funcionarios"},
+	FuncionarioPausado:  {Titulo: "Podium", Corpo: "Um agente foi pausado", URL: "/#funcionarios"},
+	FuncionarioNaoRodou: {Titulo: "Podium", Corpo: "Um agente não rodou", URL: "/#funcionarios"},
+	FuncionarioAprovar:  {Titulo: "Podium", Corpo: "Um agente espera sua aprovação", URL: "/#funcionarios"},
+}
+
+// urlDaSessao é o deep link do aviso (plano 175): abre a sessão que espera o dono, não uma tela de fila. Só o id (UUID) entra na
+// URL; qualquer outra coisa cai em "/".
+func urlDaSessao(id string) string {
+	if id == "" {
+		return "/"
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c == '-') {
+			return "/"
+		}
+	}
+	return "/#sessao=" + id
 }
 
 func (k Kind) payload() ([]byte, bool) {

@@ -10,16 +10,19 @@ import type { TerminalHandle } from "@/components/TerminalView";
 import { Mensagens } from "./Mensagens";
 import type { EnviarPara } from "./AcoesResposta";
 import { sessoesDeDestino, textoRepassado } from "@/lib/chat/pedidos";
-import { AvisoCacheFrio } from "../AvisoCacheFrio";
 import { Compositor, type CompositorHandle } from "./Compositor";
 import type { MenuMaisDados } from "./MenuMais";
 import { EsforcosNoChat } from "./CartaoEsforco";
 import { PedidosNoChat } from "./CartaoPedidoNoChat";
+import { FilaBolhas } from "./FilaBolhas";
 import { pedidosNoChat } from "@/lib/queue";
-import { AvisoContinuou } from "./AvisoContinuou";
+import { HistoricoAnterior } from "./HistoricoAnterior";
+import { entradaDosChips, escolherChips } from "@/lib/chat/chips";
 import { ColunaChat } from "./ColunaChat";
 import { CredencialNoChat, PainelCredencial } from "./CartaoCredencial";
 import { SessaoDoChatProvider } from "@/components/artifacts/ArtifactsProvider";
+import { BotaoPainel, ColunaPainel, SecaoPainelCelular, usePainelAberto, useProgresso } from "./PainelProgresso";
+import { temConteudo } from "@/lib/chat/progresso";
 import { useAlimentarArtifacts } from "@/components/artifacts/useAlimentarArtifacts";
 
 export interface ChatViewProps {
@@ -29,8 +32,6 @@ export interface ChatViewProps {
   ativa?: boolean;
   /** O AreaAnexo (soltar arquivo em qualquer parte da área da sessão) fala com o chat por aqui. */
   handleRef?: RefObject<TerminalHandle | null>;
-  /** Leva à fila "Precisa de você" (o mesmo pedido, com o cartão completo). */
-  onAbrirFila: () => void;
   /** O dono quer o terminal de reserva (aba Terminal). Ausente no celular (não há terminal lá): o botão some. */
   onAbrirTerminal?: () => void;
   /** Plano 67E: o celular usa o mesmo chat, com o compositor fixo (safe-area), foto da câmera e e, desde o plano 26, também anexa qualquer arquivo pela cópia do daemon (/anexos). */
@@ -45,9 +46,6 @@ export interface ChatViewProps {
    */
   fila?: { pendentes: QueueItem[]; decididos?: QueueItem[]; onDecidido: (item: QueueItem) => void };
   /** Plano 22: esta sessão continua outra que passou do teto de contexto (a troca é do daemon, sem aprovação): só avisa e leva à antiga. */
-  continuou?: { tituloAntiga?: string; onAbrirAntiga?: () => void };
-  /** Plano 24: "Nova sessão com resumo" no aviso de cache frio (abre o Renovar, a rotação existente). Ausente: sem o botão. */
-  onNovaComResumo?: () => void;
   /**
    * Segredos no Podium: pedidos de credencial pendentes desta sessão (mesmo item da fila). Presente = dá para mandar credencial (só no
    * Mac): o item "Mandar credencial" no menu "+" sempre; o cadeado do compositor só com pedido pendente (plano 41).
@@ -57,7 +55,7 @@ export interface ChatViewProps {
   onRotacionou?: (novaId: string) => void;
 }
 
-export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, onAbrirTerminal, celular = false, irAoPendente = false, esforcos, fila, continuou, credencial, onNovaComResumo, onRotacionou }: ChatViewProps) {
+export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirTerminal, celular = false, irAoPendente = false, esforcos, fila, credencial, onRotacionou }: ChatViewProps) {
   const api = useMemo(() => new Api(cfg), [cfg]);
   const encerrada = session.status === "encerrada";
   const chat = useChat({ cfg, sessionId: session.id, encerrada, onRotacionou });
@@ -115,8 +113,24 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
   useAlimentarArtifacts(session.id, estado, conexao);
   const sessaoDoChat = useMemo(() => ({ cfg, sessionId: session.id }), [cfg, session.id]);
   const fatal = estado.fatal;
+  const progresso = useProgresso(estado.entradas);
+  const [painelAberto, setPainelAberto] = usePainelAberto(session.id, !celular);
+  const painelComConteudo = temConteudo(progresso);
   const semConexao = conexao === "reconectando" || conexao === "recusada";
   const bloqueio = encerrada ? "Sessão encerrada: só dá para ler a conversa." : fatal ? "O agente parou com um erro: veja acima." : undefined;
+  // Plano 177: respostas rápidas por regra (motivo da parada + última resposta); o cartão "Agora" só existe para a orquestradora.
+  const chips = useMemo(
+    () => escolherChips(entradaDosChips({ session, entradas: estado.entradas, rodando: estado.rodando, fila: chat.fila.length, bloqueado: !!bloqueio })),
+    [session, estado.entradas, estado.rodando, chat.fila.length, bloqueio],
+  );
+  // Plano 239: pergunta aberta → o compositor avisa; com UMA pergunta, "Enviar como resposta" fecha o cartão com o texto livre ("Outro").
+  const perguntaPendente = useMemo(() => {
+    const e = estado.entradas.find((x) => x.tipo === "ask" && !x.resolvido && x.ask.kind === "question");
+    if (!e || e.tipo !== "ask") return undefined;
+    const qs = e.ask.questions ?? [];
+    const pergunta = qs.length === 1 ? qs[0].question : undefined;
+    return { pergunta, responder: async (texto: string) => { if (pergunta) await chat.decidirItem(e.ask.queue_id, "aprovar", { answers: { [pergunta]: texto } }); } };
+  }, [estado.entradas, chat.decidirItem]);
   const bg = estado.segundoPlano.filter((t) => t.status === "running");
   // Plano 41: o cadeado só aparece com pedido de credencial pendente desta sessão (o mesmo item da fila) e leva ao cartão seguro dele;
   // sem pedido, "Mandar credencial" fica no menu "+" e abre o painel livre. Só no Mac (presença de `credencial`).
@@ -142,9 +156,14 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
 
   return (
     <SessaoDoChatProvider value={sessaoDoChat}>
-    <section ref={raiz} aria-label="Conversa" data-testid="chat-view" hidden={!ativa} className={ativa ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+    <section ref={raiz} aria-label="Conversa" data-testid="chat-view" hidden={!ativa} className={ativa ? "flex min-h-0 flex-1 flex-row" : "hidden"}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {painelComConteudo && celular && <SecaoPainelCelular progresso={progresso} aberto={painelAberto} onAlternar={() => setPainelAberto(!painelAberto)} />}
+      {painelComConteudo && !celular && (
+        <div className="flex flex-none justify-end px-3 pt-1"><BotaoPainel aberto={painelAberto} onAlternar={() => setPainelAberto(!painelAberto)} /></div>
+      )}
       {semConexao && (
-        <p role="status" data-testid="chat-conexao" className="flex-none border-b border-border px-5 py-1.5 text-center text-[12.5px] text-wait-text">
+        <p role="status" data-testid="chat-conexao" className="flex-none px-5 py-1.5 text-center text-[12.5px] text-aviso-texto">
           {conexao === "reconectando" ? "Reconectando ao daemon… a conversa continua de onde parou." : "O daemon recusou a conexão do chat. Confira o login do app e tente de novo."}
         </p>
       )}
@@ -153,19 +172,28 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
         temMais={chat.temMais}
         carregandoMais={chat.carregandoMais}
         onCarregarMais={() => void chat.carregarMais()}
-        acoes={{ decidir: chat.decidirItem, abrirFila: onAbrirFila }}
+        acoes={{ decidir: chat.decidirItem }}
         irAoPendente={irAoPendente}
         agent={session.agent}
         sessaoId={session.id}
         onTentarDeNovo={(t) => void chat.enviar(t)}
         enviarPara={enviarPara}
         pedidos={itensDaSessao}
+        topo={session.renewed_from ? <HistoricoAnterior cfg={cfg} sessionId={session.id} agent={session.agent} renovadaDe={session.renewed_from} /> : undefined}
         rodape={
-          (pedidosPendentes.length > 0 || esforcos || credencial || continuou) && (
+          (pedidosPendentes.length > 0 || esforcos || credencial || chat.fila.length > 0) && (
             <>
               {credencial && <CredencialNoChat cfg={cfg} itens={credencial.itens} onDecidido={credencial.onDecidido} celular={celular} />}
-              {fila && <PedidosNoChat cfg={cfg} itens={pedidosPendentes} sessao={session.title} onDecidido={fila.onDecidido} celular={celular} onAbrirFila={onAbrirFila} />}
-              {continuou && <AvisoContinuou sessaoId={session.id} tituloAntiga={continuou.tituloAntiga} onAbrirAntiga={continuou.onAbrirAntiga} celular={celular} />}
+              {fila && <PedidosNoChat cfg={cfg} itens={pedidosPendentes} sessao={session.title} onDecidido={fila.onDecidido} celular={celular} />}
+              <FilaBolhas
+                fila={chat.fila}
+                rodando={estado.rodando}
+                parando={chat.parando}
+                esperaPergunta={!!perguntaPendente}
+                onEnviarAgora={chat.pararEEnviarFila}
+                onCancelar={(id) => void chat.cancelarFila(id)}
+                onEditar={(m) => { void chat.cancelarFila(m.id); compositor.current?.inserirTexto(m.texto); }}
+              />
               {esforcos && <EsforcosNoChat cfg={cfg} esforcos={esforcos.lista.filter((e) => e.orchestrator_id === session.id)} onAtualizado={esforcos.onAtualizado} onReload={esforcos.onReload} />}
             </>
           )
@@ -199,11 +227,13 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
           }}
         />
       )}
-      {!encerrada && <AvisoCacheFrio s={session} onNovaComResumo={onNovaComResumo} celular={celular} emSegundoPlano={bg.length} />}
       <Compositor
         ref={compositor}
         session={session}
         pedidos={pedidos}
+        chips={chips}
+        perguntaPendente={perguntaPendente}
+        agora={session.orchestrator ? () => api.getAgora(session.id) : undefined}
         rodando={estado.rodando}
         parando={chat.parando}
         fila={chat.fila}
@@ -211,7 +241,6 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
         onEnviar={chat.enviar}
         onParar={() => void chat.parar()}
         onPararEEnviarFila={chat.pararEEnviarFila}
-        onCancelarFila={(id) => void chat.cancelarFila(id)}
         celular={celular}
         onTrocarModelo={async (patch) => { await api.updateSession(session.id, patch); }}
         onTrocarPermissao={async (modo) => { await api.setPermissionMode(session.id, modo); }}
@@ -222,6 +251,8 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirFila, o
         onMandarCredencial={credencial && !celular ? abrirCredencial : undefined}
         onRascunho={(id, temTexto) => void api.setRascunho(id, temTexto).catch(() => {})} // o aviso é só uma cortesia: falhar não atrapalha o chat
       />
+      </div>
+      {painelComConteudo && !celular && painelAberto && <ColunaPainel progresso={progresso} />}
     </section>
     </SessaoDoChatProvider>
   );

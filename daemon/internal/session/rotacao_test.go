@@ -445,6 +445,8 @@ func TestSemEstadoNoPrazoODaemonGeraDoHistoricoERotaciona(t *testing.T) {
 	}
 	_ = st.ClearFlags(ctx, x.ID, flagRotSelf)
 	_ = st.SetFlag(ctx, x.ID, flagRotSelf, time.Now().Add(-2*time.Hour).UTC().Format(time.RFC3339)) // o prazo venceu
+	// plano 133: sem ESTADO o /compact vem primeiro; aqui ele já falhou (rot_compact_falhou), então vale o caminho do resumo do histórico
+	_ = st.SetFlag(ctx, x.ID, flagRotCompactFalhou, store.Now())
 	// Plano 53: com um input do daemon em voo a sessão pode estar "ativa" neste instante e rotacaoAoParar sai cedo (só age com a
 	// sessão parada). A parada/varredura repete a chamada; o teste também, até o ESTADO existir.
 	waitFor(t, "o ESTADO do histórico ser gerado", func() bool {
@@ -608,4 +610,31 @@ func TestTetoDaExecutoraDePlanoEDe100MilSoNoPapelExecutar(t *testing.T) {
 	if _, err := m.SetConsumoAjustes(ctx, api.ConsumoAjustesRequest{ExecutorCeiling: ptrI(50_000)}); err == nil {
 		t.Error("abaixo de 100 mil devia ser recusado")
 	}
+}
+
+// Defeito nomeado (02/12/2026, plano 132): esforço de planos em arquivo (sem proposta aprovada) não rotacionava: a sucessora era
+// pedida com papel=executar sem plano_arquivo e o ciclo recusava com "não tem proposta aprovada". A executora ficava parada acima do teto.
+func TestRotacaoDeExecutoraDeEsforcoSemPropostaUsaPlanoArquivo(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cf := &cicloFalso{}
+	m, fl, st, dir := newMgr(t, roteiroSemEco, func(o *Options) { o.Ciclo = cf })
+	cf.launcher = fl
+	m.LigarAutomacao(&autoFalsa{dec: automacao.Perguntar}, nil)
+	o := novaOrq(t, m, dir)
+	f := novaFilha(t, m, dir, o.ID)
+	prontas(t, m, o.ID, f.ID)
+	ef, _, err := st.InsertEffort(ctx, store.Effort{ID: "ef-pa", OrchestratorID: o.ID, Slug: "pa", Title: "PA", State: api.EffortExecutando, CreatedAt: store.Now(), UpdatedAt: store.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ef.Version != 0 {
+		t.Fatalf("esforço de teste devia nascer sem proposta (version=%d)", ef.Version)
+	}
+	if err := st.LinkEffortSession(ctx, store.EffortSession{SessionID: f.ID, EffortID: ef.ID, Papel: api.PapelExecutar, PlanN: 1, CreatedAt: store.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	cf.semProposta = true
+	prontaParaRotacionar(t, m, st, f.ID, 160_000)
+	waitFor(t, "a sucessora abre mesmo sem proposta aprovada", func() bool { return len(sucessoras(t, st, f.ID)) == 1 })
 }

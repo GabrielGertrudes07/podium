@@ -40,7 +40,7 @@ test.beforeAll(async () => {
   const bin = join(tmp, "podiumd");
   execFileSync("go", ["build", "-o", bin, "./cmd/podiumd"], { cwd: daemonDir });
   addr = `127.0.0.1:${await freePort()}`;
-  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist"), PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
+  daemon = spawn(bin, ["--fake"], { env: { ...process.env, PODIUM_FAKE_SAI_COM_PAI: "1", PODIUM_ADDR: addr, PODIUM_DATA_DIR: tmp, PODIUM_WEB_DIR: join(appDir, "dist"), PODIUM_FAKE_CHAT: "1" }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(`http://${addr}/healthz`)).ok) break;
@@ -91,7 +91,11 @@ test("celular: abre a sessão em chat com as mensagens do chat e o compositor no
   await cel.getByRole("list", { name: "Sessões" }).getByRole("button", { name: /Chat de exemplo/ }).click();
   await expect(cel.getByTestId("chat-movel")).toBeVisible();
   await expect(cel.getByTestId("compositor")).toBeVisible();
-  await expect(cel.getByTestId("linha-leu").first()).toContainText("Leu 4 arquivos", { timeout: 20_000 }); // o roteiro completo do fake
+  // o grupo só fica aberto enquanto algo roda; com a conversa aberta depois do roteiro (máquina carregada) ele já está recolhido: expande
+  await expect(async () => {
+    if (!(await cel.getByTestId("linha-leu").first().isVisible())) await cel.getByTestId("resumo-ferramentas").first().click({ timeout: 2_000 });
+    await expect(cel.getByTestId("linha-leu").first()).toContainText("Leu 4 arquivos", { timeout: 1_000 });
+  }).toPass({ timeout: 25_000 }); // o roteiro completo do fake
   await expect(cel.getByRole("navigation", { name: "Seções" })).toHaveCount(0);
   await semRolagemHorizontal(cel);
   const comp = await cel.getByTestId("compositor").boundingBox();
@@ -100,10 +104,10 @@ test("celular: abre a sessão em chat com as mensagens do chat e o compositor no
 });
 
 test("celular: decide a permissão pelo cartão (botão de 44 px) e a ferramenta recolhida abre o diff", async () => {
-  const permitir = cel.getByRole("button", { name: /^Permitir$/ }).first();
+  const permitir = cel.getByRole("button", { name: /^Permitir uma vez$/ }).first();
   await expect(permitir).toBeVisible({ timeout: 20_000 });
-  await alvo44(cel, /^Permitir$/);
-  await alvo44(cel, /^Negar$/);
+  await alvo44(cel, /^Permitir uma vez$/);
+  await alvo44(cel, /^Recusar$/);
   if (capturas) await cel.screenshot({ path: join(capturas, "celular-chat-permissao.png") });
   await permitir.click();
   await expect(cel.getByTestId("ask-resolvido").first()).toContainText("Permitido por você", { timeout: 15_000 });
@@ -149,7 +153,7 @@ test("celular: artifact grande abre em tela cheia (folha), mostra a prévia e vo
   const caixa = cel.getByRole("textbox", { name: "Mensagem para a sessão" });
   await caixa.fill("mostra a prévia");
   await cel.getByRole("button", { name: "Enviar", exact: true }).tap();
-  const chip = cel.getByTestId("artifact-chip").first();
+  const chip = cel.getByTestId("artifact-cartao-miniatura").first();
   await expect(chip).toBeVisible({ timeout: 15_000 });
   await expect(cel.getByTestId("folha-artifact")).toHaveCount(0); // não pula sozinha no celular
   await chip.tap();
@@ -177,16 +181,16 @@ test("celular: o aviso do push (/#fila) abre direto no cartão de decisão pende
   const caixa = cel.getByRole("textbox", { name: "Mensagem para a sessão" });
   await caixa.fill("preciso de permissão");
   await cel.getByRole("button", { name: "Enviar", exact: true }).tap();
-  await expect(cel.getByRole("button", { name: /^Permitir$/ }).last()).toBeVisible({ timeout: 15_000 });
+  await expect(cel.getByRole("button", { name: /^Permitir uma vez$/ }).last()).toBeVisible({ timeout: 15_000 });
   // sai da conversa, recarrega pelo link do aviso e cai de novo no cartão
   // navegação completa com o hash (about:blank antes): goto + reload deixava o hashchange correr contra o reload, e o hash já
   // consumido (replaceState) fazia o app abrir sem a rota do aviso
   await cel.goto("about:blank");
   await cel.goto(`http://${addr}/#fila`);
   await expect(cel.getByTestId("chat-movel")).toBeVisible({ timeout: 20_000 });
-  await expect(cel.getByRole("button", { name: /^Permitir$/ }).last()).toBeInViewport({ timeout: 15_000 });
+  await expect(cel.getByRole("button", { name: /^Permitir uma vez$/ }).last()).toBeInViewport({ timeout: 15_000 });
   expect(cel.url()).not.toContain("#fila");
-  await cel.getByRole("button", { name: /^Permitir$/ }).last().tap();
+  await cel.getByRole("button", { name: /^Permitir uma vez$/ }).last().tap();
   await expect(cel.getByTestId("ask-resolvido").last()).toContainText("Permitido por você", { timeout: 15_000 });
 });
 

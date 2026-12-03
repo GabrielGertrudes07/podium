@@ -65,13 +65,21 @@ type Launcher interface {
 type Options struct {
 	Launcher     Launcher
 	CheckAccount func(account, agent string) error // nil = aceita qualquer conta não vazia
-	ContaLivre   ContaLivre                        // plano 108 (opcional): conta elegível para continuar após a cota acabar; nil = não troca
-	ContaNome    func(id string) string            // plano 108 (opcional): nome de exibição da conta
-	RingSize     int                               // bytes de scrollback por sessão (padrão 256 KiB)
-	Cols, Rows   uint16                            // tamanho inicial do terminal (padrão 120x32)
-	PendingAfter time.Duration                     // quanto esperar a confirmação do agente após um input (padrão 10 s)
-	EnterDelay   time.Duration                     // pausa entre o texto e o Enter (padrão 120 ms)
-	StopGrace    time.Duration                     // SIGTERM → SIGKILL (padrão 3 s)
+	// ResolverConta (plano 258, opcional): troca o nome de exibição da conta pelo id antes de validar e gravar; nil = só o id vale.
+	ResolverConta func(conta string) string
+	ContaLivre    ContaLivre             // plano 108 (opcional): conta elegível para continuar após a cota acabar; nil = não troca
+	ContaNome     func(id string) string // plano 108 (opcional): nome de exibição da conta
+	// ReaberturaConta (plano 144, opcional): quando a janela de cota da conta reabre (ok=false: horário desconhecido, nada é agendado).
+	ReaberturaConta func(ctx context.Context, account string) (time.Time, bool)
+	// Relogio (plano 144, opcional): o "agora" do agendamento da retomada por cota (testes); nil = time.Now.
+	Relogio func() time.Time
+	// FolgaReabertura (plano 144): espera depois do horário de reabertura antes do "continue" (padrão 90 s).
+	FolgaReabertura time.Duration
+	RingSize        int           // bytes de scrollback por sessão (padrão 256 KiB)
+	Cols, Rows      uint16        // tamanho inicial do terminal (padrão 120x32)
+	PendingAfter    time.Duration // quanto esperar a confirmação do agente após um input (padrão 10 s)
+	EnterDelay      time.Duration // pausa entre o texto e o Enter (padrão 120 ms)
+	StopGrace       time.Duration // SIGTERM → SIGKILL (padrão 3 s)
 	// ChatFimGrace (plano 19): quanto esperar o hook Stop depois do `result` do stream-json antes de o daemon encerrar o turno do chat
 	// sozinho (padrão 4 s). O hook é a fonte principal (traz o erro de API); o result cobre o hook que não chega.
 	ChatFimGrace time.Duration
@@ -92,6 +100,12 @@ type Options struct {
 	// Transcript, se definido, devolve o caminho do arquivo de sessão do agente (Claude) da conversa,
 	// ou "" se não houver. Alimenta o `ler` da orquestradora com a conversa, não com a repintura da tela.
 	Transcript func(x store.Session) string
+	// PrecoSubagente (plano 151) calcula o US$ do uso de um modelo para a leitura do subagente; nil = custo 0.
+	PrecoSubagente func(model string, in, out, cacheRead, w5, w1 int64) (float64, bool)
+	// Pergunta lateral (plano 153): binário do claude por conta e limites (0 = padrão de lateral.go).
+	LateralBin                              LateralBin
+	LateralMaxUSD, LateralTetoEstimativaUSD float64
+	LateralTimeout                          time.Duration
 	// MaxChildren: executoras vivas por orquestradora (padrão 8). MaxDepth: profundidade máxima da
 	// árvore, raiz = 0 (padrão 2).
 	MaxChildren int
@@ -107,12 +121,21 @@ type Options struct {
 	ConcluirGrace time.Duration
 	// PrazoHandover (plano 91.5): quanto a orquestradora tem, depois da ordem de gravar o handover, antes de o daemon gerar um mínimo
 	// (padrão 15 min).
+	PrazoCompact  time.Duration // plano 133: prazo do /compact reduzir o contexto antes de cair na rotação (0 = PrazoCompactPadrao)
 	PrazoHandover time.Duration
 	// Automacao (plano 91.2, opcional): motor das ações automáticas. nil = faz a ação sem perguntar (testes).
 	Automacao Automacao
 	// PRState (plano 91.2, opcional): o PR da branch da pasta (gh). nil e Git != nil = Git.PRState. Sem nenhum dos dois, o
 	// encerramento por "PR aberto" nunca confirma o PR e portanto nunca encerra.
 	PRState func(ctx context.Context, dir string) (*git.PRInfo, error)
+	// Plano 195 (conferência de entrega ao concluir; todos opcionais). ResultadoPlano diz se o "Resultado" do plano da executora foi preenchido
+	// (aplica=false: não é executora de plano ou não deu para ler; nil = a conferência inteira fica desligada); EntregaRodar roda git, gh e o
+	// comando rápido (nil = exec real, sem shell); EntregaEnviar devolve a mensagem à executora (nil = Input); EntregaTimeout é o teto do
+	// comando rápido (0 = 5 min).
+	ResultadoPlano func(ctx context.Context, id string) (preenchido, aplica bool)
+	EntregaRodar   ciclo.Rodar
+	EntregaEnviar  func(ctx context.Context, id, texto string) error
+	EntregaTimeout time.Duration
 	// PRTimeout: prazo da confirmação do PR com o gh (padrão 8 s).
 	PRTimeout time.Duration
 	// Coordenar (plano 91.2, opcional): acrescenta uma linha ao COORDENACAO.md do esforço da sessão (esforco = slug, "" = sem esforço).
@@ -177,6 +200,7 @@ type Options struct {
 	// Plano 109 (vigia de CI): GH roda o gh (nil = gh real; borda dos testes), CITimeout é o prazo de cada chamada (padrão 30 s),
 	// CIRecuos os primeiros intervalos (padrão 2, 5, 15 min), CIPeriodo o intervalo depois deles (30 min) e CIJanela quanto tempo
 	// vigiar (24 h). PedirReaberturaCI cria o cartão "CI falhou: reabrir?" na mãe (nil = executora encerrada não é avisada).
+	PRComentarios     bool // plano 145: o vigia também leva comentários de revisão novos à executora (e não para no CI verde)
 	PRVigias          bool // liga o vigia de CI e a revisão automática (ganchos de PR reportado)
 	GH                git.Runner
 	CITimeout         time.Duration
@@ -268,6 +292,8 @@ type live struct {
 	// mcpMsg: mensagem de retomada entregue quando a pendência de MCP for aplicada (sessão interrompida para virar orquestradora, plano 57).
 	mcpMsg string
 	retry  *time.Timer
+	// cota (plano 144, guardado por Manager.mu): retomada agendada para a reabertura da janela de cota da conta.
+	cota *time.Timer
 	// bg (plano 62): detector de tarefas de segundo plano pendentes, lido do jsonl da conversa (só Claude).
 	// bgParada (guardado por amu): a sessão está parada com motivo "background".
 	bg       *bgTracker
@@ -317,18 +343,23 @@ type Manager struct {
 	evMu sync.Mutex
 	subs map[chan api.Event]struct{}
 
-	ganchosPR []func(PRReportado) // plano 109: gancho "PR reportado" (vigia de CI e revisão automática)
-	ciMu      sync.Mutex
-	ciCtx     context.Context
-	ciCancel  context.CancelFunc
-	ciAtivos  map[string]bool
-	revMu     sync.Mutex
-	prRelato  sync.Map    // plano 91.2: id da filha → relatoPR (último relato com PR pronto; sai quando ela volta a trabalhar)
-	push      *acordador  // plano 29: avisos na entrada da mãe
-	dreno     drenoEstado // plano 75: reinício com dreno (entradas novas esperam na fila)
+	ganchosEncerrar []func(id string) // plano 181: expira a autorização de deploy da sessão
+
+	ganchosPR   []func(PRReportado) // plano 109: gancho "PR reportado" (vigia de CI e revisão automática)
+	ciMu        sync.Mutex
+	ciCtx       context.Context
+	ciCancel    context.CancelFunc
+	ciAtivos    map[string]bool
+	revMu       sync.Mutex
+	prRelato    sync.Map      // plano 91.2: id da filha → relatoPR (último relato com PR pronto; sai quando ela volta a trabalhar)
+	relatoFinal sync.Map      // plano 195: id da filha → api.ReportRequest do último relato concluida=true (o PR citado)
+	entrega     entregaEstado // plano 195: devoluções da conferência de entrega por executora
+	push        *acordador    // plano 29: avisos na entrada da mãe
+	dreno       drenoEstado   // plano 75: reinício com dreno (entradas novas esperam na fila)
 
 	// guardMu serializa a vigia de orçamento e contexto (plano 59A): entrega e marca de cada aviso são um passo só.
-	guardMu sync.Mutex
+	guardMu   sync.Mutex
+	compactMu sync.Mutex // plano 133: serializa a decisão/envio do /compact
 	// rotMu serializa as rotações (plano 91.3): uma por vez, e a chamada repetida enxerga a sessão nova da primeira.
 	rotMu sync.Mutex
 	// rascunhos (plano 22, guardado por rascMu): sessões em que o dono tem texto não enviado no campo → quando avisou (adia a troca).
@@ -583,13 +614,17 @@ func (m *Manager) get(ctx context.Context, id string) (api.Session, error) {
 	return out, nil
 }
 
-// childrenActive conta, por mãe, as filhas vivas que trabalham (ativa). Filha parada ou esperando o dono (precisa_voce) não conta: contar fazia a mãe parecer
-// ativa (verde) com a frente bloqueada; elas seguem em alive_children/children_stopped.
-// Filha parada ou encerrada não conta (plano 16).
+// childrenActive conta, por mãe, as filhas vivas que trabalham: ativa, ou parada esperando tarefa de segundo plano
+// (preflight, Monitor; plano 128: é trabalho, a mãe não pode parecer parada). Filha parada sem tarefa de fundo, esperando o
+// dono (precisa_voce) ou encerrada não conta: contar fazia a mãe parecer ativa (verde) com a frente bloqueada; elas seguem
+// em alive_children/children_stopped (plano 16).
 func childrenActive(all []store.Session) map[string]int {
 	n := map[string]int{}
 	for _, x := range all {
-		if x.ParentID != nil && (x.Status == api.StatusAtiva) {
+		if x.ParentID == nil || x.EndedAt != nil {
+			continue
+		}
+		if x.Status == api.StatusAtiva || (x.Status == api.StatusParada && x.StoppedReason == StopBackground) {
 			n[*x.ParentID]++
 		}
 	}
@@ -872,11 +907,21 @@ var (
 	agents = map[string]bool{api.AgentClaude: true, api.AgentCodex: true}
 )
 
-func (m *Manager) checkAccount(account, agent string) error {
-	if m.opt.CheckAccount == nil {
-		return nil
+// resolverConta troca o nome de exibição pelo id da conta (plano 258); sem o gancho, devolve a entrada.
+func (m *Manager) resolverConta(conta string) string {
+	if m.opt.ResolverConta == nil {
+		return conta
 	}
-	return m.opt.CheckAccount(account, agent)
+	return m.opt.ResolverConta(conta)
+}
+
+// checkAccount resolve o nome da conta para o id e valida; devolve o id, que é o que se grava na sessão.
+func (m *Manager) checkAccount(account, agent string) (string, error) {
+	account = m.resolverConta(account)
+	if m.opt.CheckAccount == nil {
+		return account, nil
+	}
+	return account, m.opt.CheckAccount(account, agent)
 }
 
 func validateCreate(r api.CreateSessionRequest) error {
@@ -951,9 +996,11 @@ func (m *Manager) create(ctx context.Context, req api.CreateSessionRequest, idem
 		return api.Session{}, false, err
 	}
 	// a conta é validada antes de consultar a chave: repetição com conta que sumiu do accounts.json também dá 400
-	if err := m.checkAccount(req.Account, req.Agent); err != nil {
+	conta, err := m.checkAccount(req.Account, req.Agent)
+	if err != nil {
 		return api.Session{}, false, err
 	}
+	req.Account = conta
 	conectoresIniciais, err := m.conectoresDaCriacao(ctx, req, replay, renewedFrom, forkedFrom)
 	if err != nil {
 		return api.Session{}, false, err
@@ -1016,7 +1063,7 @@ func (m *Manager) create(ctx context.Context, req api.CreateSessionRequest, idem
 	if req.ForkArquivo != "" && req.Agent == api.AgentClaude {
 		m.forkArq.Store(id, req.ForkArquivo)
 	}
-	_ = m.st.AddEvent(ctx, id, "created", createdData(got), now) // linha do tempo (plano 07)
+	_ = m.st.AddEvent(ctx, id, "created", createdData(got, motivoConta(ctx)), now) // linha do tempo (plano 07)
 	// plano 23: opção de laboratório (tabela à parte; o launcher a lê a cada lançamento)
 	if req.Lab && req.Agent == api.AgentClaude {
 		if err := m.st.SetLab(ctx, id, now); err != nil {
@@ -1438,6 +1485,9 @@ func (m *Manager) aposEncerrar(ctx context.Context, id, prevStatus, reason, stop
 	m.notifyParent(ctx, id)
 	if m.opt.OnEnded != nil {
 		m.opt.OnEnded(id)
+	}
+	for _, fn := range m.ganchosEncerrar {
+		fn(id)
 	}
 }
 
@@ -1889,7 +1939,8 @@ func (m *Manager) reabrir(ctx context.Context, id, account, prompt string, resum
 	if strings.TrimSpace(account) != "" {
 		acc = account
 	}
-	if err := m.checkAccount(acc, s.Agent); err != nil {
+	acc, err = m.checkAccount(acc, s.Agent)
+	if err != nil {
 		return api.Session{}, err
 	}
 	if err := m.st.Reopen(ctx, id, acc, store.Now()); err != nil {
@@ -1960,6 +2011,9 @@ func (m *Manager) RestoreOnStart(ctx context.Context) (restored int, errs []erro
 		restored++
 		if s.Status == api.StatusParada && s.StoppedReason == StopErroAPI {
 			m.rearmarRecuo(ctx, s) // plano 42: o daemon caiu no meio do recuo
+		}
+		if s.Status == api.StatusParada && s.StoppedReason == StopLimiteConta {
+			m.rearmarRetomadaCota(ctx, s) // plano 144: o agendamento está no banco; o timer em memória se perdeu
 		}
 		if limited {
 			_ = m.st.SetStoppedReason(ctx, s.ID, StopLimiteRetomadas)

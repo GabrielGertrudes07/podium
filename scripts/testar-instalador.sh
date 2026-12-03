@@ -45,8 +45,8 @@ falha() { echo "FALHOU: $1" >&2; exit 1; }
 : > "$tmp/chamadas"
 saida="$(rodar)"
 grep -q '^launchctl' "$tmp/chamadas" && falha "sem a flag, o instalador chamou o launchctl (reiniciou o daemon)"
-echo "$saida" | grep -q 'NÃO reiniciado' || falha "sem a flag, não avisou que o daemon não foi reiniciado: $saida"
-if command -v sqlite3 >/dev/null; then echo "$saida" | grep -q '2 sessão' || falha "não avisou as 2 sessões vivas: $saida"; fi
+grep -q 'NÃO reiniciado' <<<"$saida" || falha "sem a flag, não avisou que o daemon não foi reiniciado: $saida"
+if command -v sqlite3 >/dev/null; then grep -q '2 sessão' <<<"$saida" || falha "não avisou as 2 sessões vivas: $saida"; fi
 grep -q '^podiumd' "$tmp/chamadas" && falha "o instalador EXECUTOU o podiumd (só o launchd sobe o daemon na pasta real)"
 [ -x "$tmp/dados/bin/podiumd" ] || falha "o daemon novo não foi copiado"
 [ -f "$tmp/dados/web/index.html" ] || falha "o cliente web (PWA) não foi copiado para <dados>/web (plano 09)"
@@ -73,19 +73,19 @@ grep -q '^launchctl bootout' "$tmp/chamadas" || falha "não fez bootout"
 [ "$(grep -n '^launchctl bootstrap' "$tmp/chamadas" | head -1 | cut -d: -f1)" -gt "$(grep -n '^launchctl print' "$tmp/chamadas" | sed -n 3p | cut -d: -f1)" ] || falha "bootstrap antes de o job sumir"
 grep -q '^podiumd install' "$tmp/chamadas" || falha "não regerou o plist (plist antigo não tem PODIUM_SOB_LAUNCHD)"
 grep -q '^podiumd' "$tmp/chamadas" && ! grep '^podiumd' "$tmp/chamadas" | grep -qv '^podiumd install' || falha "o instalador executou o podiumd além do install"
-echo "$saida" | grep -q 'respondendo' || falha "não confirmou o healthz: $saida"
+grep -q 'respondendo' <<<"$saida" || falha "não confirmou o healthz: $saida"
 
 # erro 5 que não passa: falha com mensagem clara, sem dizer ok
 : > "$tmp/chamadas"; rm -f "$tmp"/estado.*; touch "$tmp/estado.carregado" "$tmp/estado.preso"
 saida="$(rodar --reiniciar-daemon 2>&1)" && falha "job que nunca descarrega deveria falhar"
-echo "$saida" | grep -q 'continuou carregado' || falha "mensagem do job preso: $saida"
+grep -q 'continuou carregado' <<<"$saida" || falha "mensagem do job preso: $saida"
 grep -q '^launchctl bootstrap' "$tmp/chamadas" && falha "fez bootstrap com o job ainda carregado"
 
 # daemon que não sobe: não diz ok
 : > "$tmp/chamadas"; rm -f "$tmp"/estado.*; touch "$tmp/estado.carregado"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/fake/curl"
 saida="$(rodar --reiniciar-daemon 2>&1)" && falha "sem healthz deveria falhar"
-echo "$saida" | grep -q 'não respondeu' || falha "mensagem de healthz: $saida"
+grep -q 'não respondeu' <<<"$saida" || falha "mensagem de healthz: $saida"
 
 rodar --qualquer-coisa >/dev/null 2>&1 && falha "argumento desconhecido deveria falhar"
 
@@ -99,7 +99,7 @@ FAKE
 chmod +x "$tmp/fake/go"
 echo "0000000000000000000000000000000000000000" > "$tmp/rev"
 saida="$(rodar 2>&1)" && falha "binário de outro commit deveria ser recusado"
-echo "$saida" | grep -q 'compilado do commit 000000000000' || falha "mensagem do commit divergente: $saida"
+grep -q 'compilado do commit 000000000000' <<<"$saida" || falha "mensagem do commit divergente: $saida"
 echo "$head" > "$tmp/rev"
 rodar >/dev/null 2>&1 || falha "binário do mesmo commit deveria passar"
 echo "instalador ok"

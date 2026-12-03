@@ -25,7 +25,7 @@ O estado de cada sessão vem de eventos (hooks do Claude Code e arquivos de sess
 Passo a passo completo (pré-requisitos pelo Homebrew, Claude Code, Gatekeeper, atualizar, desinstalar, logs), escrito para uma pessoa ou para o Claude Code seguir: `LEIA-ME.md`. Resumo:
 
 ```
-git clone https://github.com/rbv-co/podium.git
+git clone https://github.com/GabrielGertrudes07/podium.git
 cd podium
 scripts/instalar.sh
 ```

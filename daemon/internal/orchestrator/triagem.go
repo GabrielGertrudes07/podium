@@ -30,5 +30,5 @@ func InstrucoesDaTriagem(modo string) string {
 // por tornar_orquestradora. É texto do daemon, não skill: o produto nunca escreve no ~/.claude nem no CLAUDE.md do usuário. Quando o
 // usuário já tem uma skill de orquestração (SkillDeOrquestracao), o método próprio é omitido e fica só a mecânica.
 const MetodoOrquestracao = "Método: (1) uma rodada de perguntas ao dono (pedir_ao_dono) só sobre o irreversível e o ambíguo; o resto, decida e registre. " +
-	"(2) Um plano por frente (criar_plano). (3) Uma executora por plano (criar_sessao plano=...; worktree=true só se outra sessão mexe no mesmo repositório). " +
+	"(2) Um plano por frente (criar_plano) com arquivos e recursos (sem eles roda em série). (3) Uma executora por plano (criar_sessao plano=...; worktree=true só se outra sessão mexe no mesmo repositório). " +
 	"(4) Confira por leitura (ler) e pelo reportar_status delas; não faça o trabalho delas. (5) registrar decisões e entregas. (6) No fim diga ao dono o que foi feito, validado e o que falta."

@@ -16,8 +16,9 @@ import (
 
 // Identidade de um executável.
 type Identidade struct {
-	SHA    string // SHA-256 completo em hex ("" se não deu para ler)
-	Rotulo string // "cb1ef1f (a1b2c3d4)": revisão do git (+dirty) e 8 primeiros do SHA; só o SHA se o build não trouxe git
+	SHA     string // SHA-256 completo em hex ("" se não deu para ler)
+	Revisao string // plano 178: SHA completo do commit do git em que o build foi feito ("" se o build não trouxe git); sem o "-dirty"
+	Rotulo  string // "cb1ef1f (a1b2c3d4)": revisão do git (+dirty) e 8 primeiros do SHA; só o SHA se o build não trouxe git
 }
 
 // Igual diz se dois executáveis são o mesmo código. Sem SHA de um dos lados não dá para afirmar diferença: igual.
@@ -35,13 +36,13 @@ func De(path string) Identidade {
 		return Identidade{}
 	}
 	sha := hex.EncodeToString(h.Sum(nil))
-	rev := ""
+	rev, revCompleta := "", ""
 	if bi, err := buildinfo.ReadFile(path); err == nil {
 		var dirty bool
 		for _, s := range bi.Settings {
 			switch s.Key {
 			case "vcs.revision":
-				rev = s.Value
+				rev, revCompleta = s.Value, s.Value
 				if len(rev) > 7 {
 					rev = rev[:7]
 				}
@@ -57,7 +58,7 @@ func De(path string) Identidade {
 	if rev != "" {
 		r = rev + " (" + sha[:8] + ")"
 	}
-	return Identidade{SHA: sha, Rotulo: r}
+	return Identidade{SHA: sha, Revisao: revCompleta, Rotulo: r}
 }
 
 // Monitor guarda a identidade do processo (lida UMA vez, na subida: o arquivo pode ser trocado depois) e confere a do arquivo no

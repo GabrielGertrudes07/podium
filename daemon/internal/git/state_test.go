@@ -307,3 +307,15 @@ func TestInspectAtrasDoOrigin(t *testing.T) {
 		t.Fatalf("gs=%+v err=%v", gs, err)
 	}
 }
+
+// Plano 184: o commit de merge do PR vem do gh (mergeCommit.oid) e só existe com o PR mergeado.
+func TestParsePRLeOCommitDeMerge(t *testing.T) {
+	p, err := parsePR(`{"number":3,"state":"MERGED","mergeCommit":{"oid":"a1b2c3d4"},"statusCheckRollup":[]}`)
+	if err != nil || p.State != "mergeado" || p.MergeSHA != "a1b2c3d4" {
+		t.Fatalf("mergeado = %+v, %v", p, err)
+	}
+	p, err = parsePR(`{"number":3,"state":"OPEN","mergeCommit":null,"statusCheckRollup":[]}`)
+	if err != nil || p.MergeSHA != "" {
+		t.Fatalf("aberto = %+v, %v", p, err)
+	}
+}

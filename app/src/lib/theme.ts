@@ -54,8 +54,8 @@ export function hslToHex(hsl: string): string {
 
 // Fonte única: os mesmos valores HSL de tokens.css / DESIGN.md (xterm precisa de cor literal).
 export const TERMINAL_TOKENS = {
-  dark: { background: "240 5% 7%", foreground: "240 5% 95%", primary: "248 90% 76%" },
-  light: { background: "0 0% 100%", foreground: "240 10% 9%", primary: "248 62% 56%" },
+  dark: { background: "240 2% 12%", foreground: "240 3% 95%", primary: "248 90% 78%" },
+  light: { background: "0 0% 100%", foreground: "240 4% 9%", primary: "248 62% 56%" },
 } as const;
 
 // Plano 49: o Claude Code (temas "ansi") pinta a linha do prompt do usuário com `ansi:blackBright` (escuro) ou

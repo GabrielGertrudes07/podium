@@ -11,6 +11,8 @@ import { cn } from "@/lib/cn";
 import { ajustarEsforco, descricaoModelo, ESFORCO_AVISO, ESFORCO_ROTULO, esforcosDoModelo, modeloPorId, modelosDoAgente, useCatalogoModelos } from "@/lib/modelos";
 import { estiloModo, IconeAlerta, IconeCheck, IconeModo, IconeRelogio, MedidorEsforco, SeloRecomendado } from "./IconesMenu";
 import { PopoverCompositor } from "./PopoverCompositor";
+import { useLadoSubmenu } from "@/hooks/useFlutuante";
+import { alturaDoSubmenu, areaVisivel } from "@/lib/flutuante";
 
 const CABECALHO_ESFORCO = "Mais esforço = respostas mais completas, mas mais tempo e mais uso dos limites.";
 
@@ -32,6 +34,8 @@ interface Props {
   onTrocar: (patch: UpdateSessionRequest) => Promise<void>;
   celular?: boolean;
 }
+
+const LARGURA_SUBMENU = 260;
 
 const item = "flex min-h-[44px] w-full items-center gap-2 rounded-[14px] px-3 py-2 text-left text-[13.5px] text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 md:min-h-[36px]";
 
@@ -58,6 +62,10 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
     vistaRef.current = v;
     setVista(v);
   };
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Plano 274: o submenu flutua ao lado só se couber na janela (esquerda primeiro, depois direita); senão empilha dentro do painel, com "Voltar".
+  const lado = useLadoSubmenu(!celular && vista !== "principal", menuRef, LARGURA_SUBMENU, "esquerda");
+  const empilhado = celular || lado === "empilhado";
   const info = modeloPorId(session.model);
   const nomeModelo = info?.label ?? session.model;
   const nomeEsforco = ESFORCO_ROTULO[session.effort as Effort] ?? "";
@@ -106,7 +114,7 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
             {ESFORCO_ROTULO[n]}
             {n === "medium" && <SeloRecomendado />}
             {ESFORCO_AVISO[n] && (
-              <span className="ml-1.5 inline-flex items-center gap-1 text-[11.5px] text-wait-text">
+              <span className="ml-1.5 inline-flex items-center gap-1 text-[11.5px] text-aviso-texto">
                 <IconeAlerta className="h-3 w-3" />
                 {ESFORCO_AVISO[n]}
               </span>
@@ -173,7 +181,7 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
             <span className="inline-flex flex-none items-center gap-1">
               <MedidorEsforco nivel={session.effort as Effort} className="scale-90" />
               <span>· {nomeEsforco}</span>
-              {agendado && <span className="text-wait-text">→ {ESFORCO_ROTULO[agendado]} agendado</span>}
+              {agendado && <span className="text-aviso-texto">→ {ESFORCO_ROTULO[agendado]} agendado</span>}
             </span>
           )}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn("h-3 w-3 flex-none opacity-60", aberto && "rotate-180")}>
@@ -183,10 +191,10 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
       )}
     >
       {(fechar) => (
-        <div data-testid="menu-modelo" className="relative">
+        <div ref={menuRef} data-testid="menu-modelo" className="relative">
           {aviso && <p role="status" data-testid="aviso-esforco" className="px-3 pb-1.5 pt-1 text-[11.5px] text-muted-foreground">{aviso}</p>}
           {ocupado && (
-            <p className="mx-1 mb-1.5 flex items-start gap-1.5 rounded-[12px] bg-wait/10 px-2.5 py-1.5 text-[11.5px] text-wait-text">
+            <p className="mx-1 mb-1.5 flex items-start gap-1.5 rounded-[12px] bg-aviso px-2.5 py-1.5 text-[11.5px] text-aviso-texto">
               <IconeRelogio className="mt-px h-3.5 w-3.5" />
               <span>O agente está trabalhando: o modelo troca na hora e o esforço vale a partir da próxima parada.</span>
             </p>
@@ -196,7 +204,7 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
               Esforço agendado: {ESFORCO_ROTULO[agendado]} (vale quando o turno parar)
             </p>
           )}
-          {celular && vista !== "principal" ? (
+          {empilhado && vista !== "principal" ? (
             <>
               {voltar}
               {vista === "esforco" ? submenuEsforco(fechar) : submenuModelos(fechar)}
@@ -242,8 +250,12 @@ export function SeletorModelo({ session, ocupado, onTrocar, celular = false }: P
                   {chevron}
                 </button>
               )}
-              {!celular && vista !== "principal" && (
-                <div data-testid="submenu-flutuante" className="absolute bottom-0 right-full mr-2 max-h-[min(70vh,24rem)] w-[260px] overflow-y-auto rounded-[18px] border border-border bg-popover p-1.5 shadow-lg">
+              {!empilhado && vista !== "principal" && (
+                <div
+                  data-testid="submenu-flutuante"
+                  style={{ maxHeight: menuRef.current ? alturaDoSubmenu(menuRef.current.getBoundingClientRect().bottom, 384, areaVisivel(menuRef.current).top) : 384 }}
+                  className={cn("absolute bottom-0 max-h-[min(70vh,24rem)] w-[260px] overflow-y-auto rounded-[18px] border border-border bg-popover p-1.5 shadow-lg", lado === "direita" ? "left-full ml-2" : "right-full mr-2")}
+                >
                   {vista === "esforco" ? submenuEsforco(fechar) : submenuModelos(fechar)}
                 </div>
               )}

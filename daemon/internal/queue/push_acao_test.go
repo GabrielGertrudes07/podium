@@ -186,8 +186,12 @@ func TestPushAcaoFechadoPorOutraOrigemDa409(t *testing.T) {
 		toque  string
 		status string
 	}{
-		{"terminal aprovou (PostToolUse) e dono toca Aprovar", func(e *env, id string) { e.svc.Observed(e.sid, "PostToolUse") }, "aprovar", api.QueueAprovado},
-		{"terminal negou (PermissionDenied) e dono toca Recusar", func(e *env, id string) { e.svc.Observed(e.sid, "PermissionDenied") }, "negar", api.QueueNegado},
+		{"terminal aprovou (PostToolUse) e dono toca Aprovar", func(e *env, id string) {
+			e.svc.Observed(e.sid, "PostToolUse", payload("Bash", map[string]any{"command": "touch d"}))
+		}, "aprovar", api.QueueAprovado},
+		{"terminal negou (PermissionDenied) e dono toca Recusar", func(e *env, id string) {
+			e.svc.Observed(e.sid, "PermissionDenied", payload("Bash", map[string]any{"command": "touch d"}))
+		}, "negar", api.QueueNegado},
 		{"orquestradora aprovou e dono toca Aprovar", func(e *env, id string) {
 			if _, err := e.svc.DecideBy(context.Background(), id, api.DecisaoAprovar, "orquestradora:o1", ""); err != nil {
 				t.Fatal(err)

@@ -32,7 +32,7 @@ Precisa de macOS 13 ou mais novo, internet e um usuário com permissão de admin
 Se ainda não tem a pasta (repositório público, não precisa de login):
 
 ```
-git clone https://github.com/rbv-co/podium.git
+git clone https://github.com/GabrielGertrudes07/podium.git
 cd podium
 ```
 

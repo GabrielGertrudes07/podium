@@ -330,7 +330,7 @@ func TestPerguntaApareceMasNaoSeDecide(t *testing.T) {
 	if _, err := e.svc.Decide(context.Background(), it.ID, api.DecisaoAprovar); !errors.Is(err, ErrNotDecidable) {
 		t.Errorf("decidir pergunta: %v", err)
 	}
-	e.svc.Observed(e.sid, "PostToolUse") // o dono respondeu no terminal
+	e.svc.Observed(e.sid, "PostToolUse", payload("AskUserQuestion", in)) // o dono respondeu no terminal
 	got, _ := e.svc.Get(context.Background(), it.ID)
 	if got.Status == api.QueuePendente || got.Reason != MotivoTerminal {
 		t.Errorf("pergunta respondida no terminal: %+v", got)
@@ -366,7 +366,7 @@ func TestObservedFechaComoTerminal(t *testing.T) {
 	for _, c := range casos {
 		e := newEnv(t, time.Minute)
 		_, _, _ = e.svc.Enqueue(context.Background(), e.sid, req("touch a"))
-		e.svc.Observed(e.sid, c.evento)
+		e.svc.Observed(e.sid, c.evento, payload("Bash", map[string]any{"command": "touch a"}))
 		items, _ := e.svc.List(context.Background(), []string{"all"})
 		if len(items) != 1 || items[0].Status != c.status || items[0].Reason != MotivoTerminal {
 			t.Errorf("%s: %+v", c.evento, items)
@@ -383,7 +383,7 @@ func TestSemAutoAprovacao(t *testing.T) {
 	go func() { done <- e.svc.Permission(ctx, e.sid, payload("Bash", map[string]any{"command": "touch x"})) }()
 	it := esperaPendentes(t, e, 1)[0]
 	for _, ev := range []string{"PreToolUse", "Notification", "SessionStart", "SubagentStart", "SubagentStop", "Qualquer"} {
-		e.svc.Observed(e.sid, ev)
+		e.svc.Observed(e.sid, ev, nil)
 	}
 	cancel() // o hook morreu
 	if line := <-done; line != "" {

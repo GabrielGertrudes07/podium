@@ -337,8 +337,8 @@ export function PastaProjeto({ cfg, value, onChange, onConfirmar, inputRef, desa
 
         {criando && (
           <div className="anim-entra border-t border-border/70 px-1.5 py-1.5">
-            <div className="flex items-center gap-2 rounded-xl bg-primary/8 px-2.5 py-1">
-              <IconePasta className="flex-none text-primary" />
+            <div className="flex items-center gap-2 rounded-xl bg-muted px-2.5 py-1">
+              <IconePasta className="flex-none text-foreground" />
               <input
                 autoFocus
                 aria-label="Nome da pasta nova"
@@ -389,10 +389,10 @@ export function PastaProjeto({ cfg, value, onChange, onConfirmar, inputRef, desa
               }}
               className={cn(
                 "group flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-colors",
-                i === ativo ? "bg-primary/12 text-foreground" : "text-foreground/85 hover:bg-muted",
+                i === ativo ? "bg-muted text-foreground" : "text-foreground/85 hover:bg-muted",
               )}
             >
-              <IconePasta className={cn("flex-none", i === ativo ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
+              <IconePasta className={cn("flex-none", i === ativo ? "text-foreground" : "text-muted-foreground group-hover:text-foreground")} />
               <span className="min-w-0 flex-1 truncate">
                 {it.name}
                 <span className="text-muted-foreground/40">/</span>
@@ -427,7 +427,7 @@ export function PastaProjeto({ cfg, value, onChange, onConfirmar, inputRef, desa
         respondido &&
         res.valid && (
           <p className="mt-2 flex items-center gap-1.5 text-[12px] text-muted-foreground">
-            <IconePasta aberta className="flex-none text-primary" />
+            <IconePasta aberta className="flex-none text-foreground" />
             <span className="min-w-0 truncate">
               A sessão abre em <span className="font-mono text-foreground">{limpo === "" ? value : limpo}</span>
             </span>

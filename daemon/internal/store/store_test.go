@@ -47,7 +47,7 @@ func TestMigrationsTemUpEDownEFaixa(t *testing.T) {
 	}
 	for _, m := range ms {
 		// 0001–0099: plano 01; 0500–0599: fila (plano 05); 0700–0799: histórico (plano 07); 1800–1899: motivo da parada (plano 18). O custo tem runner próprio (0600).
-		if !(m.Version >= 1 && m.Version <= 99) && !(m.Version >= 500 && m.Version <= 599) && !(m.Version >= 700 && m.Version <= 799) && !(m.Version >= 900 && m.Version <= 999) && !(m.Version >= 1800 && m.Version <= 1899) && !(m.Version >= 2100 && m.Version <= 2199) && !(m.Version >= 2500 && m.Version <= 2599) && !(m.Version >= 3700 && m.Version <= 3799) && !(m.Version >= 4100 && m.Version <= 4199) && !(m.Version >= 4800 && m.Version <= 4899) && !(m.Version >= 5000 && m.Version <= 5099) && !(m.Version >= 5700 && m.Version <= 5799) && !(m.Version >= 5800 && m.Version <= 5899) && !(m.Version >= 5900 && m.Version <= 5949) && !(m.Version >= 5950 && m.Version <= 5999) && !(m.Version >= 6400 && m.Version <= 6499) && !(m.Version >= 6700 && m.Version <= 6799) && !(m.Version >= 7100 && m.Version <= 7399) && !(m.Version >= 9900 && m.Version <= 9999) {
+		if !(m.Version >= 1 && m.Version <= 99) && !(m.Version >= 500 && m.Version <= 599) && !(m.Version >= 700 && m.Version <= 799) && !(m.Version >= 900 && m.Version <= 999) && !(m.Version >= 1800 && m.Version <= 1899) && !(m.Version >= 2100 && m.Version <= 2199) && !(m.Version >= 2500 && m.Version <= 2599) && !(m.Version >= 3700 && m.Version <= 3799) && !(m.Version >= 4100 && m.Version <= 4199) && !(m.Version >= 4800 && m.Version <= 4899) && !(m.Version >= 5000 && m.Version <= 5099) && !(m.Version >= 5700 && m.Version <= 5799) && !(m.Version >= 5800 && m.Version <= 5899) && !(m.Version >= 5900 && m.Version <= 5949) && !(m.Version >= 5950 && m.Version <= 5999) && !(m.Version >= 6400 && m.Version <= 6499) && !(m.Version >= 6700 && m.Version <= 6799) && !(m.Version >= 7100 && m.Version <= 7399) && !(m.Version >= 9900 && m.Version <= 9999) { // 9980–9989: plano 210 (ajustes) está dentro de 9900–9999
 			t.Errorf("migration %04d fora das faixas 0001–0099 (plano 01), 0500–0599 (plano 05) e 0700–0799 (plano 07) e 0900–0999 (plano 09) e 1800–1899 (plano 18) e 2100–2199 (plano 21) e 2500–2599 (plano 25) e 3700–3799 (plano 37) e 4100–4199 (plano 41) e 4800–4899 (plano 63) e 5000–5099 (plano 52) e 5700–5799 (plano 57) e 5800–5899 (plano 58) e 5900–5949 (plano 59B) e 5950–5999 (plano 59A) e 6400–6499 (plano 73) e 6700–6799 (plano 67) e 7100–7399 (plano 71, plano 14 e segredos no Podium) e 9900–9999 (plano 99)", m.Version)
 		}
 	}
@@ -59,20 +59,20 @@ func TestMigrateUpDownEUpDeNovo(t *testing.T) {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []string{"session", "session_event", "meta", "idempotency", "queue_item", "session_search", "renew_preview", "schema_migration"} {
+	for _, n := range []string{"session", "session_event", "meta", "idempotency", "queue_item", "session_search", "renew_preview", "schema_migration", "conteudo_search", "conteudo_cursor"} {
 		if !tables(t, s)[n] {
 			t.Errorf("tabela %s não criada pelo up", n)
 		}
 	}
-	if v, _ := s.Version(ctx); v != 9951 {
-		t.Errorf("versão = %d, quer 9951", v)
+	if v, _ := s.Version(ctx); v != 9980 {
+		t.Errorf("versão = %d, quer 9980", v)
 	}
 	// up 2x é no-op
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatalf("up repetido: %v", err)
 	}
-	if v, _ := s.Version(ctx); v != 9951 {
-		t.Errorf("versão após up repetido = %d, quer 9951", v)
+	if v, _ := s.Version(ctx); v != 9980 {
+		t.Errorf("versão após up repetido = %d, quer 9980", v)
 	}
 	// plano 99: a 9900 é a última depois dos downs da 9940 e da 9910 (tipo 'pasta_externa' na fila e tabela pasta_aprovada); o down de 1 tira as duas e mantém os demais itens
 	if _, err := s.DB().ExecContext(ctx, `INSERT INTO session(id, title, area, agent, model, effort, account, folder, status, created_at, updated_at) VALUES ('s99','t','pessoal','claude','m','low','a','/tmp','ativa','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`); err != nil {
@@ -85,6 +85,129 @@ func TestMigrateUpDownEUpDeNovo(t *testing.T) {
 		if _, err := s.DB().ExecContext(ctx, `INSERT INTO queue_item(id, session_id, kind, command, risk, status, dedupe_key, created_at) VALUES (?, 's99', ?, 'x', 'baixo', 'pendente', ?, '2026-01-01T00:00:00Z')`, "p-"+k, k, k); err != nil {
 			t.Fatalf("queue_item kind %s: %v", k, err)
 		}
+	}
+	// plano 178: a 9953 (pedidos e pedido_plano) fica sob a 9960; o up devia criar as duas
+	if !tables(t, s)["pedidos"] || !tables(t, s)["pedido_plano"] {
+		t.Fatal("o up devia criar pedidos e pedido_plano (plano 178)")
+	}
+	// plano 147: a 9970 (índice de conteúdo) é a última; o down de 1 só tira o índice e o cursor e a 9952 volta a ser a última
+	// plano 156: a 9963 (gatilho por webhook e encadeamento) fica sob a 9970; com dados nas três tabelas, o down da 9970 não pode tocá-las
+	for _, id := range []string{"fa", "fb"} {
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario(id, nome, tipo, criado_em, atualizado_em) VALUES (?,?, 'script', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`, id, "nome-"+id); err != nil {
+			t.Fatalf("funcionário %s: %v", id, err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO funcionario_gatilho(funcionario_id, token_hash, eventos, criado_em, rotacionado_em) VALUES ('fa', '` + strings.Repeat("a", 64) + `', '["x"]', 't', 't')`,
+		`INSERT INTO funcionario_disparo(id, funcionario_id, chave, origem, evento, payload, criado_em) VALUES ('d1','fa','k','webhook','x','{}','t')`,
+		`INSERT INTO funcionario_encadeamento(origem_id, destino_id, criado_em) VALUES ('fa','fb','t')`,
+		`INSERT INTO funcionario_execucao(id, funcionario_id, versao, chave, gatilho, agendada_para, estado, conta) VALUES ('e1','fa',1,'evento:fa:k','evento','t','entregue','')`,
+	} {
+		if _, err := s.DB().ExecContext(ctx, q); err != nil {
+			t.Fatalf("dados da 9963: %v (%s)", err, q)
+		}
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario_encadeamento(origem_id, destino_id, criado_em) VALUES ('fa','fa','t')`); err == nil {
+		t.Error("o CHECK da 9963 devia barrar A→A")
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario_disparo(id, funcionario_id, chave, origem, criado_em) VALUES ('d2','fa','k','webhook','t')`); err == nil {
+		t.Error("a chave de disparo é única por funcionário")
+	}
+	// plano 157: a 9964 (funcionario_versao) fica sob a 9970; com dados dentro, o down da 9970 não pode tocá-la
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario(id, nome, tipo, criado_em, atualizado_em) VALUES ('fv','Versionado','script','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario_versao(funcionario_id, numero, snapshot, origem, criado_em) VALUES ('fv',1,'{}','base','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("funcionario_versao: %v", err)
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO funcionario_versao(funcionario_id, numero, snapshot, origem, criado_em) VALUES ('fv',1,'{}','base','2026-01-01T00:00:00Z')`); err == nil {
+		t.Error("número de versão repetido devia ser recusado")
+	}
+	// plano 210 e plano 190: a 9980 (ajustes) é a última, depois dela a 9971 (recursos e dependências do plano em arquivo; o down dela só tira as quatro colunas, teste próprio em plano_recursos_migration_test.go) e a 9970
+	if err := s.Down(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9970 {
+		t.Errorf("versão depois do down da 9980 e da 9971 = %d, quer 9970", v)
+	}
+	if err := s.Down(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9964 {
+		t.Errorf("versão depois do down da 9970 = %d, quer 9964", v)
+	}
+	if tables(t, s)["conteudo_search"] || tables(t, s)["conteudo_cursor"] {
+		t.Error("o down da 9970 devia tirar conteudo_search e conteudo_cursor")
+	}
+	if !tables(t, s)["funcionario_gatilho"] || !tables(t, s)["funcionario_versao"] {
+		t.Error("o down da 9970 não pode tocar as tabelas da 9963 e da 9964")
+	}
+	if err := s.Down(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9963 {
+		t.Errorf("versão depois do down da 9964 = %d, quer 9963", v)
+	}
+	if tables(t, s)["funcionario_versao"] {
+		t.Error("o down da 9964 devia remover funcionario_versao")
+	}
+	var nfv int
+	if err := s.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM funcionario WHERE id='fv'`).Scan(&nfv); err != nil || nfv != 1 {
+		t.Errorf("o down da 9964 não pode tocar o funcionário (n=%d, %v)", nfv, err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatalf("up depois do down da 9964: %v", err)
+	}
+	if err := s.Down(ctx, 7); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962 e 9960 (a 9953 fica)
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9953 {
+		t.Errorf("versão depois do down da 9963 e da 9960 = %d, quer 9953", v)
+	}
+	for _, n := range []string{"funcionario_gatilho", "funcionario_disparo", "funcionario_encadeamento"} {
+		if tables(t, s)[n] {
+			t.Errorf("o down da 9963 devia apagar %s", n)
+		}
+	}
+	var nf, ne int
+	_ = s.DB().QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM funcionario), (SELECT COUNT(*) FROM funcionario_execucao WHERE gatilho = 'evento')`).Scan(&nf, &ne)
+	if nf != 3 || ne != 1 {
+		t.Errorf("o down da 9963 não pode tocar funcionário nem execução: %d, %d", nf, ne)
+	}
+	if tables(t, s)["funcionario_execucao_passo"] {
+		t.Error("o down da 9960 devia remover a tabela de passos (plano 139)")
+	}
+	// plano 178: o down da 9953 tira só pedidos e pedido_plano; o up seguinte reaplica tudo o que está acima dela
+	if !tables(t, s)["pedidos"] {
+		t.Fatal("a 9953 devia estar aplicada antes do seu down")
+	}
+	if err := s.Down(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9952 {
+		t.Errorf("versão depois do down da 9953 = %d, quer 9952", v)
+	}
+	if tables(t, s)["pedidos"] || tables(t, s)["pedido_plano"] || !tables(t, s)["pedido_dono"] {
+		t.Error("o down da 9953 devia tirar só pedidos e pedido_plano (pedido_dono, da 9940, fica)")
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatalf("up depois do down da 9953: %v", err)
+	}
+	if v, _ := s.Version(ctx); v != 9980 || !tables(t, s)["pedidos"] {
+		t.Fatalf("o up depois do down devia recriar a 9953 e as de cima (versão %d)", v)
+	}
+	if err := s.Down(ctx, 8); err != nil { // 9980, 9971, 9970, 9964, 9963, 9962, 9960 e 9953
+		t.Fatal(err)
+	}
+	// plano 131: a 9952 (avatar e cor do funcionário) é a última; o down de 1 só tira as duas colunas e a 9951 volta a ser a última
+	if err := s.Down(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Version(ctx); v != 9951 {
+		t.Errorf("versão depois do down da 9952 = %d, quer 9951", v)
+	}
+	if hasColumn(t, s, "funcionario", "avatar") || hasColumn(t, s, "funcionario", "cor") {
+		t.Error("o down da 9952 devia tirar avatar e cor")
 	}
 	// plano 69f: a 9951 (resumido_em na marca da conversa) é a última; o down de 1 só tira a coluna
 	if err := s.Down(ctx, 1); err != nil {
@@ -289,7 +412,7 @@ func TestMigrateUpDownEUpDeNovo(t *testing.T) {
 	if !tables(t, s)["session_budget"] || !hasColumn(t, s, "session", "orchestrator_reason") || !hasColumn(t, s, "session", "child_approval") {
 		t.Fatal("o up repetido deveria recriar a 5700, a 5800 e a 5950")
 	}
-	if err := s.Down(ctx, 16); err != nil {
+	if err := s.Down(ctx, 25); err != nil {
 		t.Fatal(err)
 	}
 	if tables(t, s)["session_budget"] || tables(t, s)["effort"] || hasColumn(t, s, "session", "child_approval") || hasColumn(t, s, "session", "mode") {
@@ -314,7 +437,7 @@ func TestMigrateUpDownEUpDeNovo(t *testing.T) {
 	if !tables(t, s)["effort_plano"] || !tables(t, s)["effort"] {
 		t.Fatal("o up repetido deveria recriar effort_plano e o esforço")
 	}
-	if err := s.Down(ctx, 18); err != nil {
+	if err := s.Down(ctx, 27); err != nil {
 		t.Fatal(err)
 	}
 	if tables(t, s)["funcionario"] || tables(t, s)["funcionario_execucao"] || tables(t, s)["funcionario_estado"] || tables(t, s)["funcionario_caderno"] || !hasColumn(t, s, "session", "forked_from") {
@@ -679,7 +802,7 @@ func TestMigration5700PreservaOsAvisosNoUpENoDown(t *testing.T) {
 			t.Fatalf("o up deveria aceitar o tipo %s: %v", k, err)
 		}
 	}
-	if err := s.Down(ctx, 16); err != nil { // 9950, 9940, 9910 e 9900, 7300, 7200, 7120, 7110, 7100, 6700, 6410, 5950, 5900, 5800 e 5700
+	if err := s.Down(ctx, 25); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962, 9960, 9953, 9952, 9951, 9950, 9940, 9910 e 9900, 7300, 7200, 7120, 7110, 7100, 6700, 6410, 5950, 5900, 5800 e 5700
 		t.Fatal(err)
 	}
 	var n int
@@ -715,7 +838,7 @@ func TestMigration6700ModoDaSessao(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE session SET mode = 'voo' WHERE id = 's1'`); err == nil {
 		t.Fatal("o CHECK devia barrar um modo inválido")
 	}
-	if err := s.Down(ctx, 11); err != nil { // a 9950, a 9940, a 9910, a 9900, a 7300, a 7200, a 7120, a 7110, a 7100 e a 6700
+	if err := s.Down(ctx, 20); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962, 9960, 9953, a 9952, a 9951, a 9950, a 9940, a 9910, a 9900, a 7300, a 7200, a 7120, a 7110, a 7100 e a 6700
 		t.Fatal(err)
 	}
 	if _, err := s.DB().ExecContext(ctx, `SELECT mode FROM session`); err == nil {
@@ -742,7 +865,7 @@ func TestMigration5900AceitaChildEffortENoDownPreservaOsOutros(t *testing.T) {
 			t.Fatalf("o up deveria aceitar o tipo %s: %v", k, err)
 		}
 	}
-	if err := s.Down(ctx, 14); err != nil { // 9950, 9940, 9910 e 9900, 7300, 7200, 7120, 7110, 7100, 6700, 6410, 5950 e 5900
+	if err := s.Down(ctx, 23); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962, 9960, 9953, 9952, 9951, 9950, 9940, 9910 e 9900, 7300, 7200, 7120, 7110, 7100, 6700, 6410, 5950 e 5900
 		t.Fatal(err)
 	}
 	var n int
@@ -780,7 +903,7 @@ func TestMigration7110FilaAceitaPlano(t *testing.T) {
 	if err := ins("qdup", "aprovacao", "ka"); err == nil {
 		t.Fatal("o índice de pendente igual por sessão devia barrar a duplicata")
 	}
-	if err := s.Down(ctx, 9); err != nil { // 9950, 9940, 9910 e 9900, 7300, 7200, 7120 (automacao) e 7110 (plano)
+	if err := s.Down(ctx, 18); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962, 9960, 9953, 9952, 9951, 9950, 9940, 9910 e 9900, 7300, 7200, 7120 (automacao) e 7110 (plano)
 		t.Fatal(err)
 	}
 	var n int
@@ -818,7 +941,7 @@ func TestMigration7200EsforcoMax(t *testing.T) {
 	if err := s.AddEvent(ctx, "a", "x", "{}", "2026-11-28T10:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Down(ctx, 7); err != nil { // a 9950, a 9940, a 9910, a 9900, a 7300 e a 7200
+	if err := s.Down(ctx, 16); err != nil { // 9980 (plano 210), 9971, 9970, 9964, 9963, 9962, 9960, 9953, a 9952, a 9951, a 9950, a 9940, a 9910, a 9900, a 7300 e a 7200
 		t.Fatal(err)
 	}
 	got, err := s.GetSession(ctx, "a")

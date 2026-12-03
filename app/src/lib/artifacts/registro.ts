@@ -26,6 +26,8 @@ export interface PainelSessao {
   expandido: boolean;
   /** Já abriu sozinho nesta sessão: não abre de novo. */
   abriuSozinho: boolean;
+  /** Plano 180: URL (127.0.0.1) do app do worktree rodando, mostrada no painel no lugar dos artifacts; ausente/null = painel normal. */
+  previaApp?: string | null;
 }
 
 export interface EstadoArtifacts {
@@ -44,7 +46,8 @@ export type Acao =
   | { tipo: "fecharAba"; sessao: string; id: string }
   | { tipo: "ativar"; sessao: string; id: string }
   | { tipo: "fixarVersao"; sessao: string; id: string; versao: number | null }
-  | { tipo: "expandir"; sessao: string; valor?: boolean };
+  | { tipo: "expandir"; sessao: string; valor?: boolean }
+  | { tipo: "previaApp"; sessao: string; url: string | null };
 
 const painelDe = (e: EstadoArtifacts, s: string): PainelSessao => e.paineis[s] ?? PAINEL_VAZIO;
 
@@ -86,7 +89,13 @@ export function reduzir(e: EstadoArtifacts, a: Acao): EstadoArtifacts {
       return comPainel(e, a.sessao, { ...p, aberto: true, abas: p.abas.includes(a.id) ? p.abas : [...p.abas, a.id], ativa: a.id, fixada });
     }
     case "fechar":
-      return comPainel(e, a.sessao, { ...painelDe(e, a.sessao), aberto: false, expandido: false });
+      return comPainel(e, a.sessao, { ...painelDe(e, a.sessao), aberto: false, expandido: false, previaApp: null });
+    case "previaApp": {
+      const p = painelDe(e, a.sessao);
+      if (a.url) return comPainel(e, a.sessao, { ...p, aberto: true, previaApp: a.url });
+      // Fecha só a vista do app: com artifacts em abas o painel segue neles; sem nenhum, fecha.
+      return comPainel(e, a.sessao, { ...p, previaApp: null, ...(p.abas.length === 0 ? { aberto: false, expandido: false } : {}) });
+    }
     case "fecharAba": {
       const p = painelDe(e, a.sessao);
       const abas = p.abas.filter((x) => x !== a.id);

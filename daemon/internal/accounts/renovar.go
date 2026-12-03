@@ -88,7 +88,7 @@ func (r *Renovador) Pedir(account, configDir string, depois func()) bool {
 		err := run(ctx, configDir)
 		cancel()
 		if err != nil {
-			log.Printf("podiumd: conta %s: a renovação automática do login não terminou bem (a cota relê o Keychain mesmo assim)", account)
+			log.Printf("podiumd: conta %s: a renovação automática do login não terminou bem (%v; a cota relê o Keychain mesmo assim)", account, err)
 		}
 		r.mu.Lock()
 		c.emCurso = false

@@ -2,7 +2,7 @@
 // fila, mas o chat dela não mostrou cartão e a linha dizia "Criou a sessão ✓". Aqui: a mesma fila do app entra no ChatView, o cartão
 // aparece no chat da sessão, decide pela rota da fila e a linha da ferramenta diz "aguardando você" e depois o resultado.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ChatEvent, QueueItem, Session } from "@contrato/types";
 import { aplicarVarios, ESTADO_VAZIO } from "@/lib/chat/estado";
@@ -34,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("pedido da sessão no próprio chat (plano 41)", () => {
   it("pasta_externa pendente: cartão no chat da sessão e a linha do criar_sessao 'aguardando você'", () => {
-    render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} fila={{ pendentes: [item()], onDecidido: vi.fn() }} />);
+    render(<ChatView cfg={cfg} session={sessao} fila={{ pendentes: [item()], onDecidido: vi.fn() }} />);
     const rolagem = screen.getByTestId("chat-rolagem");
     const cartao = within(rolagem).getByTestId("pedido-pendente");
     expect(within(cartao).getByTestId("pedido-o-que").textContent).toBe("/Users/x/podium");
@@ -44,7 +44,7 @@ describe("pedido da sessão no próprio chat (plano 41)", () => {
   });
 
   it("pedido de outra sessão não aparece aqui", () => {
-    render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} fila={{ pendentes: [item({ session_id: "outra" })], onDecidido: vi.fn() }} />);
+    render(<ChatView cfg={cfg} session={sessao} fila={{ pendentes: [item({ session_id: "outra" })], onDecidido: vi.fn() }} />);
     expect(screen.queryByTestId("pedido-pendente")).toBeNull();
     expect(screen.queryByTestId("pedido-da-ferramenta")).toBeNull();
   });
@@ -54,7 +54,7 @@ describe("pedido da sessão no próprio chat (plano 41)", () => {
     const f = vi.fn(async () => new Response(JSON.stringify(aprovado), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", f);
     const onDecidido = vi.fn();
-    render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} fila={{ pendentes: [item()], onDecidido }} />);
+    render(<ChatView cfg={cfg} session={sessao} fila={{ pendentes: [item()], onDecidido }} />);
     await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
     await waitFor(() => expect(onDecidido).toHaveBeenCalledWith(aprovado));
     // o ChatView também lê os pedidos salvos ao montar: conta só as chamadas de decidir
@@ -65,8 +65,9 @@ describe("pedido da sessão no próprio chat (plano 41)", () => {
   });
 
   it("decidido (na fila ou aqui): o cartão some e a linha mostra o resultado", () => {
-    render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} fila={{ pendentes: [], decididos: [item({ status: "negado", reason: "dono", decided_by: "dono" })], onDecidido: vi.fn() }} />);
+    render(<ChatView cfg={cfg} session={sessao} fila={{ pendentes: [], decididos: [item({ status: "negado", reason: "dono", decided_by: "dono" })], onDecidido: vi.fn() }} />);
     expect(screen.queryByTestId("pedido-pendente")).toBeNull();
+    fireEvent.click(screen.getByTestId("resumo-ferramentas")); // plano 172: decidido, o grupo volta a ficar recolhido
     expect(screen.getByTestId("pedido-da-ferramenta").textContent).toBe("recusado por você");
   });
 });

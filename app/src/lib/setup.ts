@@ -5,7 +5,7 @@ import type { SetupItem, SetupReport } from "@contrato/types";
 export type Etapa = "agente" | "contas" | "opcionais";
 
 /** O que a pessoa pode ligar. As escolhas ficam no app (localStorage), nunca no daemon (sem migration). */
-export type OpcionalId = "cota" | "prs" | "codex" | "celular" | "tela" | "pastas" | "teto";
+export type OpcionalId = "cota" | "prs" | "codex" | "celular" | "tela" | "repouso" | "pastas" | "teto";
 
 /** Como se sabe que o opcional ligado está pronto. */
 export type Verificacao =
@@ -56,6 +56,13 @@ export const OPCIONAIS: Opcional[] = [
     titulo: "Tela acesa",
     descricao: "Impede a tela do Mac de apagar enquanto os agentes trabalham (chave no cabeçalho). Ligue quando for ficar um tempo sem mexer no computador; desligue depois para poupar bateria.",
     requisito: "Nenhuma permissão: o daemon usa o caffeinate do macOS.",
+    verificacao: { tipo: "estado" },
+  },
+  {
+    id: "repouso",
+    titulo: "Manter o Mac acordado no trabalho",
+    descricao: "Mantém o computador acordado enquanto um agente trabalha, para o turno não parar no meio. Já vem ligado; desligue em Configurações > Sistema se preferir que o Mac durma no tempo normal.",
+    requisito: "Nenhuma permissão: o daemon usa o caffeinate do macOS enquanto houver sessão trabalhando.",
     verificacao: { tipo: "estado" },
   },
   {

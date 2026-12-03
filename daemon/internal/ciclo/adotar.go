@@ -140,7 +140,9 @@ func (s *Service) registrarPlanos(ctx context.Context, e store.Effort, dir strin
 			continue
 		}
 		titulo, done := lerPlanoArq(en.Name(), string(b))
-		if _, err := s.st.UpsertEffortPlano(ctx, store.EffortPlano{EffortID: e.ID, N: n, Title: titulo, Done: done, Path: path, CreatedAt: s.now()}); err != nil {
+		pl := store.EffortPlano{EffortID: e.ID, N: n, Title: titulo, Done: done, Path: path, CreatedAt: s.now()}
+		lerCamposPlano(string(b)).paraBanco(&pl) // plano 190: arquivos, recursos e depende_de declarados no .md
+		if _, err := s.st.UpsertEffortPlano(ctx, pl); err != nil {
 			return err
 		}
 	}
@@ -249,11 +251,10 @@ func (s *Service) prepararPlanoArquivo(ctx context.Context, req *api.CreateSessi
 	if e.State != api.EffortExecutando {
 		return nil, conflict("o esforço %q está em %s: só dá para abrir executora com plano em arquivo em executando", slug, e.State)
 	}
-	if _, err := s.st.EffortPlanoN(ctx, e.ID, req.PlanN); errors.Is(err, store.ErrNotFound) {
-		s.reregistrar(ctx, e)
-		if _, err = s.st.EffortPlanoN(ctx, e.ID, req.PlanN); errors.Is(err, store.ErrNotFound) {
-			return nil, invalid("o plano %d não está registrado no esforço %q (arquivo NN-*.md na pasta do esforço)", req.PlanN, slug)
-		}
+	s.reregistrar(ctx, e) // plano 190: os campos do .md valem como estão agora (o plano pode ter sido editado depois de registrado)
+	pa, err := s.st.EffortPlanoN(ctx, e.ID, req.PlanN)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, invalid("o plano %d não está registrado no esforço %q (arquivo NN-*.md na pasta do esforço)", req.PlanN, slug)
 	} else if err != nil {
 		return nil, err
 	}
@@ -277,6 +278,9 @@ func (s *Service) prepararPlanoArquivo(ctx context.Context, req *api.CreateSessi
 				return nil, conflict("o plano %d está %s (linha Status no arquivo): não é trabalho a abrir", req.PlanN, est)
 			}
 		}
+	}
+	if err := s.aplicarRegrasDoPlano(ctx, e, pa, ses, subst); err != nil { // plano 190: série, recurso ocupado, dependência pendente
+		return nil, err
 	}
 	return &Vinculo{EffortID: e.ID, Papel: api.PapelExecutar, PlanN: req.PlanN}, nil
 }

@@ -24,7 +24,7 @@ const pendente = esforco({ orchestrator_id: "s1", state: "aguardando_aprovacao",
 
 describe("ChatView com esforço pendente (plano 15)", () => {
   it("uma só região rolável: o cartão está dentro de chat-rolagem e sem overflow próprio; Aprovar alcançável", () => {
-    render(<ChatView cfg={cfg} session={sessao} onAbrirFila={vi.fn()} esforcos={{ lista: [pendente], onAtualizado: vi.fn(), onReload: vi.fn() }} />);
+    render(<ChatView cfg={cfg} session={sessao} esforcos={{ lista: [pendente], onAtualizado: vi.fn(), onReload: vi.fn() }} />);
     const rolagem = screen.getByTestId("chat-rolagem");
     const bloco = screen.getByTestId("esforcos-no-chat");
     expect(rolagem.contains(bloco)).toBe(true);

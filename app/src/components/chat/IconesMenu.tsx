@@ -21,7 +21,7 @@ export const ESTILO_MODO: Record<Modo | "outro", { texto: string; fundo: string 
   default: { texto: "text-muted-foreground", fundo: "bg-muted" },
   acceptEdits: { texto: "text-run", fundo: "bg-run/10" },
   plan: { texto: "text-done", fundo: "bg-done/10" },
-  auto: { texto: "text-primary", fundo: "bg-primary/10" },
+  auto: { texto: "text-foreground", fundo: "bg-muted" },
   bypassPermissions: { texto: "text-err", fundo: "bg-err/10" },
   outro: { texto: "text-muted-foreground", fundo: "bg-muted" },
 };

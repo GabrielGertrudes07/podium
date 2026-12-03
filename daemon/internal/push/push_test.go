@@ -690,11 +690,12 @@ func TestTokenDeAcaoUsoUnicoItemEExpiracao(t *testing.T) {
 // Plano 66: os Kinds de funcionário têm texto fixo e genérico: sem nome, entrega ou erro, e todos abrem a tela dos funcionários.
 func TestMensagensDeFuncionarioSaoFixasEGenericas(t *testing.T) {
 	quer := map[Kind]string{
-		FuncionarioEntregou: "Um funcionário entregou um relatório",
-		FuncionarioAlerta:   "Um funcionário precisa de você",
-		FuncionarioFalhou:   "Um funcionário falhou",
-		FuncionarioPausado:  "Um funcionário foi pausado",
-		FuncionarioNaoRodou: "Um funcionário não rodou",
+		FuncionarioEntregou: "Um agente entregou um relatório",
+		FuncionarioAlerta:   "Um agente precisa de você",
+		FuncionarioFalhou:   "Um agente falhou",
+		FuncionarioPausado:  "Um agente foi pausado",
+		FuncionarioNaoRodou: "Um agente não rodou",
+		FuncionarioAprovar:  "Um agente espera sua aprovação", // plano 142
 	}
 	for k, corpo := range quer {
 		m, ok := Mensagens[k]

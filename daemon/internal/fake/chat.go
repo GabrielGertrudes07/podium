@@ -958,3 +958,33 @@ func (s *Server) semearChat() {
 	c := s.novoChat(x.ID)
 	s.enviarChat(c, api.ChatMessageRequest{ClientID: "seed", Text: "Faça o roteiro completo"})
 }
+
+// anteriores (plano 199): a cadeia renewed_from da sessão, da mais antiga para a mais próxima (o fake não guarda transcrição das
+// encerradas: disponivel=false).
+func (s *Server) anteriores(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cur := s.st.session(r.PathValue("id"))
+	var rev []api.SessionAnterior
+	vistos := map[string]bool{}
+	for cur != nil && cur.RenewedFrom != nil && len(rev) < 50 && !vistos[*cur.RenewedFrom] {
+		vistos[*cur.RenewedFrom] = true
+		prev := s.st.session(*cur.RenewedFrom)
+		it := api.SessionAnterior{ID: *cur.RenewedFrom, ParaID: cur.ID, ParaTitle: cur.Title, TrocouEm: cur.CreatedAt, Motivo: api.TrocaContexto}
+		if prev != nil {
+			it.Title = prev.Title
+		}
+		rev = append(rev, it)
+		cur = prev
+	}
+	found := s.st.session(r.PathValue("id")) != nil
+	s.mu.Unlock()
+	if !found {
+		notFound(w, "sessão")
+		return
+	}
+	out := api.SessionAnteriores{Items: []api.SessionAnterior{}}
+	for i := len(rev) - 1; i >= 0; i-- {
+		out.Items = append(out.Items, rev[i])
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+}

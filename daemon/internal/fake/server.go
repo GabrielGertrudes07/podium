@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GabrielGertrudes07/podium/daemon/internal/ajuste"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/anexo"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/fscomplete"
@@ -68,6 +69,7 @@ type Server struct {
 	chats            map[string]*fakeChat             // plano 67a: conversa de cada sessão em modo chat
 	esforcos         []api.Effort                     // plano 59B: esforços de exemplo (semeados no primeiro acesso)
 	pastasAprovadas  []api.ApprovedFolder             // plano 99: repositórios que o dono aprovou para as orquestradoras
+	ajuste           *ajuste.Service                  // plano 210: o mesmo núcleo do daemon (catálogo, 409, export/import) sobre o SQLite em memória
 	func_            *funcionario.Service             // plano 65: o mesmo núcleo do daemon, sobre o SQLite em memória do fake
 }
 
@@ -122,6 +124,9 @@ func New(opts Options) *Server {
 	}
 	dadosFunc := filepath.Join(os.TempDir(), "podium-fake-funcionarios") // só as entregas; o Service cria a pasta ao gravar
 	s.func_ = funcionario.New(funcionario.Options{DB: st.DB(), DataDir: dadosFunc, Emitir: funcionario.Publicar(s.hub.emit)})
+	if s.ajuste, err = ajuste.New(ajuste.Options{DB: st.DB(), Publish: s.hub.emit, VersaoPodium: opts.Version, Env: func(string) string { return "" }}); err != nil {
+		panic("fake: ajustes: " + err.Error())
+	}
 	if opts.ChatSeed {
 		s.semearChat()
 	}
@@ -148,8 +153,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/input", s.input)
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", s.resume)
 	mux.HandleFunc("POST /v1/sessions/{id}/rename", s.rename)
-	mux.HandleFunc("POST /v1/sessions/{id}/fork", s.fork) // plano 41
-	mux.HandleFunc("POST /v1/sessions/{id}/move", s.move) // plano 52
+	mux.HandleFunc("POST /v1/sessions/{id}/fork", s.fork)           // plano 41
+	mux.HandleFunc("POST /v1/sessions/{id}/ask", s.perguntaLateral) // plano 153
+	mux.HandleFunc("POST /v1/sessions/{id}/move", s.move)           // plano 52
 	mux.HandleFunc("POST /v1/sessions/{id}/worktree/remove", s.removeWorktree)
 	mux.HandleFunc("GET /v1/approved-folders", s.pastasAprovadasList)       // plano 99
 	mux.HandleFunc("DELETE /v1/approved-folders", s.pastasAprovadasRevogar) // plano 99
@@ -168,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /v1/sessions/{id}", s.patchSession)                      // plano 88
 	mux.HandleFunc("GET /v1/sessions/{id}/conversation", s.chatConversation)       // plano 67a
 	mux.HandleFunc("GET /v1/sessions/{id}/artifacts/{aid}", s.artifactGet)         // plano 67d
+	mux.HandleFunc("GET /v1/sessions/{id}/anteriores", s.anteriores)               // plano 199
 
 	// plano 25: conectores (MCP) por sessão e skills
 	mux.HandleFunc("GET /v1/sessions/{id}/connectors", s.listConectores)
@@ -189,6 +196,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/history", s.history)
 	mux.HandleFunc("GET /v1/awake/display", s.getTela)
 	mux.HandleFunc("PUT /v1/awake/display", s.putTela)
+	mux.HandleFunc("GET /v1/awake/repouso", func(w http.ResponseWriter, _ *http.Request) {
+		api.WriteJSON(w, http.StatusOK, api.AwakeRepouso{Ligado: true, Rodando: false, Ativas: 0})
+	})
 	mux.HandleFunc("GET /v1/pedidos-salvos", s.getPedidos)
 	mux.HandleFunc("PUT /v1/pedidos-salvos", s.putPedidos)
 	mux.HandleFunc("GET /v1/status", s.getStatusDaemon)        // plano 93
@@ -212,7 +222,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /v1/sessions/{id}/anexos", anexo.Handler(&anexo.Store{Dir: s.opts.AnexosDir}, s.anexoVivo, s.anexoFalha))
 	}
 	s.remoto.Mount(mux)
-	funcionario.RegisterRoutes(mux, s.func_) // plano 65
+	funcionario.RegisterRoutes(mux, s.func_)  // plano 65
+	ajuste.RegisterRoutes(mux, s.ajuste, nil) // plano 210: /v1/config*
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, http.StatusNotFound, api.CodeNotFound, "rota inexistente: "+r.URL.Path)
 	})
@@ -873,6 +884,31 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request) {
 	s.st.decorate()
 	s.hub.emit(api.EventSessionCreated, x)
 	api.WriteJSON(w, http.StatusCreated, x)
+}
+
+// perguntaLateral (plano 153): resposta de mentira, sem custo; Codex 400 como no daemon real.
+func (s *Server) perguntaLateral(w http.ResponseWriter, r *http.Request) {
+	var req api.PerguntaLateralRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.st.session(r.PathValue("id"))
+	if o == nil {
+		notFound(w, "sessão")
+		return
+	}
+	if o.Agent != api.AgentClaude {
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "pergunta lateral só existe para sessões do Claude: o Codex não tem como duplicar a conversa")
+		return
+	}
+	out := api.PerguntaLateralResponse{Model: "haiku", EstimativaUSD: 0.02, TetoUSD: 0.5}
+	if !req.Estimar {
+		out.Resposta = "(resposta de teste)"
+		out.CustoUSD = 0.01
+	}
+	api.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) rename(w http.ResponseWriter, r *http.Request) {

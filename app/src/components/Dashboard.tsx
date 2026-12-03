@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Account, CostAlert, CostSummary } from "@contrato/types";
 import { cn } from "@/lib/cn";
-import { budgetLevel, budgetPct, DAY_OPTIONS, diasDoMes, parseCap, parseDias, rotuloDias, saveDays, type DayOption } from "@/lib/budget";
+import { saveDays, type DayOption } from "@/lib/budget";
 import type { CostStore } from "@/lib/costStore";
 import { corDaConta, nomeDaConta, opcoesDeConta, ordemDeContas, readConta, saveConta } from "@/lib/contaCusto";
-import { formatPct, formatTokens, formatUsd } from "@/lib/format";
 import type { SessionMap } from "@/lib/sessions";
 import { useSummary, useToday } from "@/hooks/useCost";
-import { Button } from "./ui";
+import { Button, CabecalhoSecao } from "./ui";
 import { CostRows } from "./CostRows";
-import { DayChart, type SerieDoDia } from "./DayChart";
 import { CustoPorConta } from "./CustoPorConta";
 import { CotaPorConta } from "./CotaPorConta";
-import { TokensChart } from "./TokensChart";
 import { Carregando, Skeleton, useAtraso } from "./Skeleton";
 import { Spinner } from "./Spinner";
+import { FiltroPeriodo } from "./dashboard/FiltroPeriodo";
+import { GraficoGasto, type SerieDoDia } from "./dashboard/GraficoGasto";
+import { GraficoTokens } from "./dashboard/GraficoTokens";
+import { Kpis } from "./dashboard/Kpis";
+import { Segmentado } from "./dashboard/Segmentado";
+import { diasTexto, periodoFrase, readUnidade, saveUnidade, UNIDADES, type Unidade } from "./dashboard/rotulos";
 
 const ALERTA_TITULO: Record<string, string> = {
   dia_acima_do_teto: "Dia acima do teto",
@@ -23,38 +26,16 @@ const ALERTA_TITULO: Record<string, string> = {
   modelo_sem_preco: "Modelo sem preço",
 };
 
-function Card({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+function Card({ title, acao, children, className }: { title: string; acao?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section aria-label={title} className={cn("rounded-[28px] border border-border bg-card p-4", className)}>
-      <h2 className="m-0 mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title}</h2>
+    <section aria-label={title} className={cn("min-w-0 rounded-2xl bg-superficie-2 p-4", className)}>
+      <CabecalhoSecao acao={acao} className="flex-wrap">
+        {title}
+      </CabecalhoSecao>
       {children}
     </section>
   );
 }
-
-/** `fundo` é o dado de segundo plano (ex.: tokens): vai por último na linha, mais apagado; o foco do cartão é o valor em US$ (plano 79, P6). */
-function Stat({ label, value, sub, fundo }: { label: string; value: string; sub?: string; fundo?: string }) {
-  return (
-    <div className="rounded-[28px] border border-border bg-card p-4" role="group" aria-label={label}>
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums text-run">{value}</div>
-      {(sub || fundo) && (
-        <div className="mt-0.5 text-[12px] text-muted-foreground">
-          {sub}
-          {sub && fundo ? " · " : ""}
-          {fundo && <span data-testid="stat-fundo" className="text-[11px] text-muted-foreground/75">{fundo}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const NIVEL_TEXTO = {
-  sem_teto: "sem teto configurado",
-  ok: "dentro do teto",
-  atencao: "perto do teto",
-  estourado: "teto ultrapassado",
-} as const;
 
 export function Dashboard({
   store,
@@ -77,6 +58,7 @@ export function Dashboard({
   contas?: Account[];
 }) {
   const [conta, setConta] = useState<string>(() => readConta());
+  const [unidade, setUnidade] = useState<Unidade>(() => readUnidade());
   const entry = useSummary(store, days, conta);
   const liveToday = useToday(store);
   // Ao trocar de conta (mesmo período) mantém o resumo anterior esmaecido até o novo chegar, sem piscar a tela.
@@ -84,8 +66,6 @@ export function Dashboard({
   if (entry.data) anterior.current = { days, data: entry.data };
   const trocando = !entry.data && anterior.current?.days === days;
   const mostrarTrocando = useAtraso(trocando);
-  const [capText, setCapText] = useState(cap === null ? "" : String(cap).replace(".", ","));
-  const [capErro, setCapErro] = useState(false);
   const s = entry.data ?? (trocando ? anterior.current?.data : undefined);
   const opcoes = opcoesDeConta(contas, s?.by_account);
   const ordem = ordemDeContas(s);
@@ -95,18 +75,14 @@ export function Dashboard({
     saveConta(id);
     setConta(id);
   }
+  function escolherUnidade(u: Unidade) {
+    saveUnidade(u);
+    setUnidade(u);
+  }
 
   const pick = (d: DayOption) => {
     saveDays(d);
     onDays(d);
-    setRascunho(String(d));
-  };
-  const mes = diasDoMes();
-  const [rascunho, setRascunho] = useState(String(days));
-  const aplicarRascunho = () => {
-    const n = parseDias(rascunho);
-    if (n === null) setRascunho(String(days));
-    else if (n !== days) pick(n);
   };
 
   // A conta salva pode ter sumido (conta removida e sem uso): volta para "Todas" em vez de um filtro que ninguém vê.
@@ -117,64 +93,25 @@ export function Dashboard({
 
   // Filtrado, "Hoje" vem do resumo da conta (o gasto ao vivo é o de todas); o teto diário é global e não se aplica.
   const hoje = conta ? (s?.totals.today_usd ?? 0) : (liveToday ?? s?.totals.today_usd ?? 0);
-  const nivel = budgetLevel(hoje, cap);
   const semDados = !!s && s.by_session.length === 0 && s.by_day.every((d) => d.cost_usd === 0) && s.totals.tokens_today === 0;
   const canOpen = (id: string) => id in map;
   // Todas as contas: barras empilhadas por conta; com uma conta só, barras simples.
   const series: SerieDoDia[] | undefined =
     !conta && ordem.length > 0 ? ordem.map((k) => ({ key: k, nome: nomeDaConta(k, contas), cor: corDaConta(k, ordem) })) : undefined;
+  const sufixoConta = conta ? ` · ${nomeConta}` : "";
+  // Um dia só não tem forma de "por dia" (era uma barra do tamanho do cartão): o cartão vira o uso de hoje por hora.
+  // O daemon não separa o gasto em US$ por hora, então esse cartão é em tokens.
+  // `days` (não o tamanho de by_day): o daemon preenche todos os dias da janela e a série de tokens só é por hora com 1 dia.
+  const umDia = days === 1;
+  const emUsd = !umDia && unidade === "usd";
+  const tituloTempo = umDia ? `Uso de hoje, hora a hora${sufixoConta}` : `${emUsd ? "Gasto" : "Tokens"} por dia · ${diasTexto(s?.by_day.length ?? days)}${sufixoConta}`;
 
   return (
-    <div className="scroll min-h-0 flex-1 overflow-y-auto" aria-label="Dashboard de custo" data-testid="dashboard">
-      <div className="flex flex-wrap items-center gap-3 pb-3">
+    <div className="scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden" aria-label="Dashboard de custo" data-testid="dashboard">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-4">
         <h1 className="m-0 text-[15px] font-semibold">Custo</h1>
-        <div role="group" aria-label="Período" className="flex gap-1 rounded-full bg-muted p-1">
-          {DAY_OPTIONS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={days === d}
-              onClick={() => pick(d)}
-              className={cn(
-                "rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground",
-                days === d && "bg-card text-foreground shadow-sm",
-              )}
-            >
-              {rotuloDias(d)}
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-pressed={days === mes && !DAY_OPTIONS.includes(days as never)}
-            onClick={() => pick(mes)}
-            title="Do dia 1 até hoje"
-            className={cn(
-              "rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground",
-              days === mes && !DAY_OPTIONS.includes(days as never) && "bg-card text-foreground shadow-sm",
-            )}
-          >
-            Este mês
-          </button>
-          <label className="flex items-center gap-1 pl-1 text-[12px] text-muted-foreground">
-            Últimos
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={90}
-              aria-label="Número de dias"
-              value={rascunho}
-              onChange={(e) => setRascunho(e.target.value)}
-              onBlur={aplicarRascunho}
-              onKeyDown={(e) => e.key === "Enter" && aplicarRascunho()}
-              className={cn(
-                "w-14 rounded-full border bg-background px-2 py-1 text-center text-foreground",
-                parseDias(rascunho) === null ? "border-destructive" : "border-border",
-              )}
-            />
-            dias
-          </label>
-        </div>
+        <FiltroPeriodo days={days} onPick={pick} />
+        <span className="flex-1" />
         <div className="flex items-center gap-2 text-[12px]">
           <label htmlFor="conta" className="text-muted-foreground">
             Conta
@@ -192,45 +129,6 @@ export function Dashboard({
             ))}
           </select>
         </div>
-        <span className="flex-1" />
-        <form
-          className="flex items-center gap-2 text-[12px]"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!parseCap(capText).ok) {
-              setCapErro(true); // não grava nem desliga o aviso sem dizer nada
-              return;
-            }
-            setCapErro(false);
-            onCap(capText);
-          }}
-        >
-          <label htmlFor="teto" className="text-muted-foreground">
-            Teto diário (US$)
-          </label>
-          <input
-            id="teto"
-            inputMode="decimal"
-            value={capText}
-            onChange={(e) => {
-              setCapText(e.target.value);
-              setCapErro(false);
-            }}
-            aria-invalid={capErro || undefined}
-            aria-describedby={capErro ? "teto-erro" : undefined}
-            placeholder="sem teto"
-            className="w-24 rounded-full border border-border bg-background px-3 py-1 tabular-nums"
-          />
-          <Button type="submit" variant="outline">
-            Salvar
-          </Button>
-          <span className="text-[11px] text-muted-foreground">Só avisa quando o dia chegar perto do valor; não bloqueia nada.</span>
-          {capErro && (
-            <span id="teto-erro" role="alert" className="text-err">
-              Digite um número maior que zero (ou deixe vazio para ficar sem teto).
-            </span>
-          )}
-        </form>
       </div>
 
       <Carregando ativo={!s && entry.loading} rotulo="Carregando custo…" className="flex flex-col gap-3 pb-3" spinner>
@@ -266,38 +164,22 @@ export function Dashboard({
           {semDados && !trocando && (
             <p role="status" className="rounded-2xl bg-muted px-4 py-2 text-muted-foreground">
               {conta
-                ? `A conta ${nomeConta} não teve uso nos últimos ${days} dias. Escolha outra conta ou outro período.`
+                ? `A conta ${nomeConta} não teve uso ${periodoFrase(days)}. Escolha outra conta ou outro período.`
                 : "Ainda não há gasto registrado. O coletor lê as transcrições a cada minuto; os números aparecem assim que houver uso."}
             </p>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <Stat
-              label="Hoje"
-              value={formatUsd(hoje)}
-              sub={
-                conta
-                  ? `só a conta ${nomeConta}; o teto diário vale para todas as contas`
-                  : cap === null
-                    ? NIVEL_TEXTO.sem_teto
-                    : `${formatPct(budgetPct(hoje, cap))} do teto (${NIVEL_TEXTO[nivel]})`
-              }
-              fundo={`${formatTokens(s.totals.tokens_today)} tokens`}
-            />
-            <Stat label="Últimos 7 dias" value={formatUsd(s.totals.last_7d_usd)} />
-            <Stat label="Cache frio" value={formatUsd(s.totals.cold_cache_usd)} sub="escritas grandes de cache no período (estimativa)" />
-            <Stat
-              label="Projeção do mês"
-              value={formatUsd(s.totals.month_projection_usd)}
-              sub="quanto o mês deve fechar se o ritmo de gasto continuar"
-            />
-          </div>
+          <Kpis s={s} hoje={hoje} cap={cap} onCap={onCap} nomeConta={conta ? nomeConta : null} />
 
-          <Card title={`Gasto por dia · ${s.by_day.length} dias${conta ? ` · ${nomeConta}` : ""}`}>
-            <DayChart days={s.by_day} series={series} />
-          </Card>
-
-          <Card title={`Tokens ao longo do tempo · ${days === 1 ? "hoje" : `${s.by_day.length} dias`}${conta ? ` · ${nomeConta}` : ""}`}>
-            <TokensChart serie={s.tokens_series} contas={contas} carregando={trocando && mostrarTrocando} />
+          <Card
+            title={tituloTempo}
+            acao={umDia ? undefined : <Segmentado rotulo="Mostrar o gráfico em" opcoes={UNIDADES} valor={unidade} onChange={escolherUnidade} />}
+          >
+            {emUsd ? (
+              <GraficoGasto days={s.by_day} series={series} />
+            ) : (
+              <GraficoTokens serie={s.tokens_series} contas={contas} carregando={trocando && mostrarTrocando} />
+            )}
+            {umDia && <p className="m-0 mt-2 text-[12px] text-muted-foreground">Em tokens: o gasto em US$ ainda não vem separado por hora. Para ver o gasto por dia, escolha 7 dias ou mais.</p>}
           </Card>
 
           <Card title="Por conta">
@@ -342,9 +224,10 @@ function Alerts({ alerts, canOpen, onOpen }: { alerts: CostAlert[]; canOpen: (id
           className="mb-1.5 flex items-start gap-2 rounded-2xl bg-muted px-3 py-2"
           data-testid="alert"
         >
-          <span aria-hidden="true" className="text-wait-text">
-            ⚠
-          </span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-[3px] shrink-0 text-aviso-texto">
+            <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            <path d="M12 9v4M12 17h.01" />
+          </svg>
           <span className="min-w-0 flex-1">
             <span className="font-medium">{ALERTA_TITULO[a.kind] ?? a.kind}. </span>
             {a.message}
@@ -360,26 +243,26 @@ function Alerts({ alerts, canOpen, onOpen }: { alerts: CostAlert[]; canOpen: (id
   );
 }
 
-/** Formato final do Dashboard: 3 cartões, gráfico, Por modelo e Sessões mais caras. */
+/** Formato final do Dashboard: 4 números, gráfico, Por modelo e Sessões mais caras. */
 function EsqueletoDashboard() {
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="rounded-[28px] border border-border bg-card p-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="rounded-2xl bg-superficie-2 p-4">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="mt-3 h-7 w-28" />
             <Skeleton className="mt-2 h-3 w-36" />
           </div>
         ))}
       </div>
-      <div className="rounded-[28px] border border-border bg-card p-4">
+      <div className="rounded-2xl bg-superficie-2 p-4">
         <Skeleton className="h-3 w-32" />
         <Skeleton className="mt-3 h-40 w-full" />
       </div>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {[0, 1].map((i) => (
-          <div key={i} className="rounded-[28px] border border-border bg-card p-4">
+          <div key={i} className="rounded-2xl bg-superficie-2 p-4">
             <Skeleton className="h-3 w-28" />
             {[0, 1, 2, 3].map((j) => (
               <Skeleton key={j} className="mt-3 h-4 w-full" />

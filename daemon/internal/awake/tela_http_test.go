@@ -15,7 +15,7 @@ import (
 func TestTelaRotasExigemTokenEFazemOQuePedem(t *testing.T) {
 	c := novoCenario()
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, c.tela)
+	RegisterRoutes(mux, c.tela, nil)
 	h := api.RequireToken("tok", mux)
 	do := func(method, body, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/v1/awake/display", strings.NewReader(body))

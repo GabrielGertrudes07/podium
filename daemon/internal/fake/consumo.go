@@ -231,7 +231,7 @@ func (s *Server) getRotation(w http.ResponseWriter, r *http.Request) {
 	if x.ContextTokens >= teto {
 		out.State = api.RotationAvisada // o fake não tem arquivo: nunca passa de "avisada"
 	}
-	out.ResumePrompt = fmt.Sprintf("Você continua o trabalho da sessão %q, que passou do teto de contexto. Leia primeiro %s: ele tem o estado gravado (o que foi feito, o que falta, decisões, comandos). Confira o repositório (git status e git log) antes de agir, siga a partir do que falta e não refaça o que o arquivo marca como feito.", strings.TrimSpace(x.Title), path)
+	out.ResumePrompt = fmt.Sprintf("Você continua o trabalho da sessão %q, que passou do teto de contexto. Leia primeiro %s: ele tem o estado gravado (o que foi feito, o que falta, decisões, comandos). O arquivo pode estar velho: antes de agir confira o estado real (git status, git log e, se ele cita PR, gh pr view). O estado real vale mais que o arquivo; se divergirem, siga o real e registre a divergência. Siga a partir do que falta e só não refaça o que o git e o PR confirmam como feito.", strings.TrimSpace(x.Title), path)
 	api.WriteJSON(w, http.StatusOK, out)
 }
 

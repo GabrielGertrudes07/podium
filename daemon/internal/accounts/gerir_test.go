@@ -41,6 +41,8 @@ func casa(t *testing.T) (*Service, string, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "") // o ambiente real do desenvolvedor não entra no teste
+	t.Setenv("CODEX_HOME", "")
 	fakeSecurity(t)
 	dados := filepath.Join(home, "dados")
 	reg, err := OpenRegistry(DefaultPath(dados))
@@ -398,6 +400,45 @@ func TestSugestoesDetectamPadroesSemGravar(t *testing.T) {
 	s.Add(ctx(), req("Claude", "claude"))
 	if got := s.Suggestions(ctx()); !got[0].Registered || got[1].Registered {
 		t.Errorf("registered depois de cadastrar o Claude: %+v", got)
+	}
+}
+
+// Plano 197: conta logada numa pasta apontada por CLAUDE_CONFIG_DIR/CODEX_HOME também é detectada (com dir absoluto).
+// Plano 240: ~/.codex só com tmp/ (o que `codex --version` cria) e ~/.claude sem credencial não são sugestão.
+func TestSugestoesIgnoramPastaSemCredencial(t *testing.T) {
+	s, home, _ := casa(t)
+	os.MkdirAll(filepath.Join(home, ".codex", "tmp"), 0o700)
+	os.Mkdir(filepath.Join(home, ".claude"), 0o700)
+	fakeSecurity(t, "outro-servico") // Keychain sem o item do Claude: "sem login"
+	if got := s.Suggestions(ctx()); len(got) != 0 {
+		t.Fatalf("pasta sem credencial virou sugestão: %+v", got)
+	}
+	os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte(`{}`), 0o600)
+	got := s.Suggestions(ctx())
+	if len(got) != 1 || got[0].Provider != api.ProviderOpenAI || got[0].Login != api.LoginOK {
+		t.Fatalf("com auth.json deveria sugerir o Codex: %+v", got)
+	}
+}
+
+func TestSugestoesDetectamPastasDeAmbiente(t *testing.T) {
+	s, home, _ := casa(t)
+	cl := filepath.Join(home, "outra-claude")
+	cx := filepath.Join(home, "outro-codex")
+	os.Mkdir(cl, 0o700)
+	os.Mkdir(cx, 0o700)
+	os.WriteFile(filepath.Join(cx, "auth.json"), []byte(`{}`), 0o600)
+	t.Setenv("CLAUDE_CONFIG_DIR", cl)
+	t.Setenv("CODEX_HOME", cx)
+	fakeSecurity(t, KeychainService(cl))
+	got := s.Suggestions(ctx())
+	if len(got) != 2 || got[0].Path != cl || got[0].Login != api.LoginOK || got[1].Path != cx || got[1].Login != api.LoginOK {
+		t.Fatalf("sugestões de ambiente: %+v", got)
+	}
+	if _, err := s.Add(ctx(), api.CreateAccountRequest{Name: "Claude", Provider: "claude", Dir: cl}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Suggestions(ctx()); !got[0].Registered || got[1].Registered {
+		t.Errorf("registered depois de cadastrar a pasta do ambiente: %+v", got)
 	}
 }
 

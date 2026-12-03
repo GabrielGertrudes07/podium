@@ -42,6 +42,7 @@ type Pendencia interface {
 //	GET    /v1/sessions?parent_id=<ela>   lista das próprias executoras
 //	GET    /v1/sessions/{id}          a própria sessão ou uma executora dela
 //	GET    /v1/sessions/{id}/output   executora
+//	GET    /v1/search?scope=conteudo  buscar_historico: texto das conversas (plano 147; só orquestradora, não executora)
 //	GET    /v1/sessions/{id}/sibling  executora viva de OUTRA orquestradora da mesma pasta (plano 07; só leitura)
 //	POST   /v1/sessions/{id}/move     executora (plano 10: troca de conta; o servidor nunca deixa interromper o turno: executora
 //	                                  trabalhando ou esperando o dono é 409)
@@ -119,6 +120,11 @@ func allowed(w http.ResponseWriter, r *http.Request, owner string, limited bool,
 			return true
 		}
 	}
+	// plano 178: a orquestradora (não a executora) registra os pedidos do dono e liga pedidos ao plano que cria. A lista é do token mestre.
+	if !limited && len(seg) >= 4 && seg[0] == "v1" && seg[1] == "sessions" && seg[2] == owner && seg[3] == "pedidos" && r.Method == http.MethodPost &&
+		(len(seg) == 4 || (len(seg) == 5 && seg[4] == "vincular")) {
+		return true
+	}
 	if len(seg) >= 4 && seg[0] == "v1" && seg[1] == "sessions" && seg[2] == owner {
 		if seg[3] == "effort" && ((len(seg) == 4 && r.Method == http.MethodGet) || (len(seg) == 5 && seg[4] == "deliver" && r.Method == http.MethodPost)) {
 			return true
@@ -137,6 +143,10 @@ func allowed(w http.ResponseWriter, r *http.Request, owner string, limited bool,
 	if limited {
 		forbidden(w)
 		return false
+	}
+	// plano 147: buscar_historico (só leitura do texto das conversas; o escopo padrão da busca global continua só do token mestre).
+	if len(seg) == 2 && seg[0] == "v1" && seg[1] == "search" && r.Method == http.MethodGet && r.URL.Query().Get("scope") == "conteudo" {
+		return true
 	}
 	// plano 91.8: o mapa de sobreposição, só em nome da própria sessão.
 	if len(seg) == 2 && seg[0] == "v1" && seg[1] == "overlaps" && r.Method == http.MethodGet && r.URL.Query().Get("session") == owner {

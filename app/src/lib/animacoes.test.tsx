@@ -289,3 +289,22 @@ describe("abas com indicador deslizante (item C)", () => {
     expect(ind.style.transform).toMatch(/translateX\(/);
   });
 });
+
+describe("plano 245: nada de animação infinita em item parado", () => {
+  it("a classe .pulse do StatusDot 'ativa' tem número finito de ciclos no CSS", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/styles/index.css", "utf8");
+    const bloco = /\n\.pulse \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(bloco).toContain("animation:");
+    expect(bloco).not.toMatch(/infinite/);
+  });
+
+  it("StatusDot ativa e CartaoAgente rodando não usam animate-pulse nem classe infinita", async () => {
+    const { readFileSync } = await import("node:fs");
+    const cartao = readFileSync("src/components/agentes/CartaoAgente.tsx", "utf8");
+    expect(cartao).not.toMatch(/animate-pulse|animate-spin/);
+    render(<StatusDot status="ativa" />);
+    const ponto = document.querySelector("i[aria-hidden]")!;
+    expect(ponto.className).not.toMatch(/animate-(pulse|spin|ping|bounce)|anim-skeleton|anim-spin/);
+  });
+});

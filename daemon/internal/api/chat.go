@@ -300,3 +300,31 @@ type ChatHistory struct {
 	Events []ChatEvent `json:"events"`
 	Before string      `json:"before,omitempty"`
 }
+
+// Motivos da troca de sessão em SessionAnterior.Motivo (plano 199).
+const (
+	TrocaContexto = "contexto" // o daemon trocou no teto de contexto (rotação, planos 22/91.3/133)
+	TrocaRenovada = "renovada" // o dono renovou (plano 07) ou a sessão nasceu de outra pelo mesmo vínculo
+)
+
+// SessionAnterior é uma sessão que a atual continua (plano 199, GET /v1/sessions/{id}/anteriores): o elo "de → para" da troca.
+// Só leitura, para o app mostrar o histórico acima do chat com um divisor; nada disto vai ao agente.
+type SessionAnterior struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// ParaID/ParaTitle: a sessão que a substituiu (a próxima da cadeia, ou a própria sessão consultada).
+	ParaID    string `json:"para_id"`
+	ParaTitle string `json:"para_title"`
+	// TrocouEm é o instante da troca (RFC 3339 UTC; o app mostra em America/Sao_Paulo). Motivo: ver TrocaContexto/TrocaRenovada.
+	TrocouEm string `json:"trocou_em"`
+	Motivo   string `json:"motivo"`
+	// Disponivel: o histórico estruturado da anterior ainda pode ser lido (sessão e transcrição existem). false = o app avisa
+	// "histórico indisponível" e segue.
+	Disponivel bool `json:"disponivel"`
+}
+
+// SessionAnteriores é a resposta de GET /v1/sessions/{id}/anteriores: a cadeia de sessões que a atual continua, da MAIS ANTIGA
+// para a mais próxima (a imediatamente anterior é a última). Vazia (items: []) quando a sessão não continua nenhuma.
+type SessionAnteriores struct {
+	Items []SessionAnterior `json:"items"`
+}

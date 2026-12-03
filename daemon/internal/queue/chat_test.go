@@ -132,7 +132,7 @@ func TestChatObservedNaoFechaPedidoDoChat(t *testing.T) {
 	it, wait := askChat(t, e, api.QueueAprovacao, "r1")
 	got := esperaAnswer(t, wait, context.Background())
 	for _, ev := range []string{"PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit", "PermissionDenied"} {
-		e.svc.Observed(e.sid, ev)
+		e.svc.Observed(e.sid, ev, nil)
 	}
 	if cur, _ := e.svc.Get(context.Background(), it.ID); cur.Status != api.QueuePendente {
 		t.Fatalf("um hook fechou o pedido do chat: %s (%s)", cur.Status, cur.Reason)

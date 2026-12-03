@@ -161,6 +161,57 @@ export function fraseDaPermissao(nome: string | undefined): string {
   }
 }
 
+/** Ferramenta MCP `mcp__<conector>__<acao>`: separa o conector ("ERP") da ação legível ("Listar contas"). Nativa: null. */
+export function ferramentaMcp(nome: string | undefined): { conector: string; acao: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(nome ?? "");
+  if (!m) return null;
+  const acao = humanizarChave(m[2]);
+  return { conector: m[1].replace(/[_-]+/g, " ").toUpperCase(), acao };
+}
+
+/** "O agente quer usar Listar contas de ERP" para MCP; nativa mantém a frase de `fraseDaPermissao`. */
+export function tituloDaPermissao(nome: string | undefined): string {
+  const mcp = ferramentaMcp(nome);
+  if (!mcp) return fraseDaPermissao(nome);
+  return `O agente quer usar ${mcp.acao} de ${mcp.conector}`;
+}
+
+/** snake_case / camelCase / kebab-case vira "Data inicial". */
+export function humanizarChave(chave: string): string {
+  const t = chave
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_\-\s]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : chave;
+}
+
+export interface ParametroTabela {
+  rotulo: string;
+  valor: string;
+  /** Texto inteiro quando `valor` foi cortado (o cartão mostra "ver tudo"). */
+  completo?: string;
+}
+
+export const LIMITE_VALOR = 120;
+
+/** Os parâmetros (tool input) como linhas rótulo → valor: objeto/lista em JSON compacto, valor longo cortado. */
+export function parametrosDaFerramenta(entrada: unknown): ParametroTabela[] {
+  const input = obj(entrada);
+  return Object.entries(input).map(([k, v]) => {
+    let texto: string;
+    if (typeof v === "string") texto = v;
+    else if (v !== null && typeof v === "object") texto = JSON.stringify(v);
+    else texto = String(v);
+    const linha: ParametroTabela = { rotulo: humanizarChave(k), valor: texto };
+    if (texto.length > LIMITE_VALOR) {
+      linha.valor = texto.slice(0, LIMITE_VALOR) + "…";
+      linha.completo = texto;
+    }
+    return linha;
+  });
+}
+
 /** O arquivo de uma ferramenta de arquivo (caminho inteiro, para o cartão de permissão), "" nas demais. */
 export function arquivoDaFerramenta(nome: string | undefined, entrada: unknown): string {
   if (!nome || !["Read", "NotebookRead", "Edit", "MultiEdit", "NotebookEdit", "Write"].includes(nome)) return "";
@@ -222,4 +273,57 @@ export function cortarSaida(texto: string, max = SAIDA_MAX_LINHAS): { texto: str
   const ls = texto.split("\n");
   if (ls.length <= max) return { texto, cortou: false, total: ls.length };
   return { texto: ls.slice(0, max).join("\n"), cortou: true, total: ls.length };
+}
+
+/**
+ * Plano 172: a linha-resumo de um turno ("Rodou 3 comandos, editou 2 arquivos"). Agrupa por tipo de ação, na ordem da primeira
+ * aparição; leituras (Read/Glob/Grep/LS) contam como "leu N arquivos". Só o nome da ferramenta importa; nada do input.
+ */
+export function resumoDasFerramentas(nomes: string[]): string {
+  const ordem: string[] = [];
+  const conta = new Map<string, number>();
+  for (const n of nomes) {
+    const c = categoriaDoResumo(n);
+    if (!conta.has(c)) ordem.push(c);
+    conta.set(c, (conta.get(c) ?? 0) + 1);
+  }
+  const partes = ordem.map((c) => frase(c, conta.get(c) ?? 0));
+  const texto = partes.join(", ");
+  return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : "";
+}
+
+function categoriaDoResumo(nome: string): string {
+  if (["Read", "NotebookRead", "Glob", "Grep", "LS"].includes(nome)) return "leu";
+  if (["Edit", "MultiEdit", "NotebookEdit"].includes(nome)) return "editou";
+  if (nome === "Write") return "criou";
+  if (["Bash", "BashOutput", "KillShell"].includes(nome)) return "rodou";
+  if (nome === "Task" || nome === "Agent") return "subagente";
+  if (nome === "WebFetch" || nome === "WebSearch") return "web";
+  if (nome === "TodoWrite") return "tarefas";
+  if (nome.startsWith("mcp__podium__")) return "podium";
+  return "outra";
+}
+
+function frase(c: string, n: number): string {
+  const p = n !== 1;
+  switch (c) {
+    case "leu":
+      return `leu ${n} ${p ? "arquivos" : "arquivo"}`;
+    case "editou":
+      return `editou ${n} ${p ? "arquivos" : "arquivo"}`;
+    case "criou":
+      return `criou ${n} ${p ? "arquivos" : "arquivo"}`;
+    case "rodou":
+      return `rodou ${n} ${p ? "comandos" : "comando"}`;
+    case "subagente":
+      return `chamou ${n} ${p ? "subagentes" : "subagente"}`;
+    case "web":
+      return `pesquisou na web ${n} ${p ? "vezes" : "vez"}`;
+    case "tarefas":
+      return "atualizou a lista de tarefas";
+    case "podium":
+      return `usou o Podium ${n} ${p ? "vezes" : "vez"}`;
+    default:
+      return `usou ${n} ${p ? "ferramentas" : "ferramenta"}`;
+  }
 }

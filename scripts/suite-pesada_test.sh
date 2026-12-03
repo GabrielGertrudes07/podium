@@ -8,6 +8,8 @@ PIDS=()
 cleanup() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null || true; done; rm -rf "$T"; }
 trap cleanup EXIT
 export PODIUM_SUITES_POLL=0.1
+# a integradora roda o preflight com PODIUM_PRIORIDADE=1 no ambiente; o teste decide a prioridade de cada chamada
+unset PODIUM_PRIORIDADE
 falhas=0
 ok()  { echo "ok   - $1"; }
 bad() { echo "FALHA - $1"; falhas=$((falhas+1)); }
@@ -18,7 +20,8 @@ export PODIUM_SUITES_DIR="$T/a" PODIUM_SUITES_MAX=2
 "$S" sleep 2 & PIDS+=($!)
 sleep 0.6
 "$S" sh -c "echo rodou > '$T/c.out'" 2> "$T/c.err" & c=$!; PIDS+=($c)
-sleep 0.8
+# sob carga da máquina o aviso demora: espera o aviso (até 1,5 s, antes de a vaga liberar aos 2 s)
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do grep -q "esperando vaga" "$T/c.err" 2>/dev/null && break; sleep 0.1; done
 if [ ! -e "$T/c.out" ] && grep -q "esperando vaga de suíte pesada (1 na fila)" "$T/c.err"; then ok "3ª chamada espera e avisa a posição"; else bad "3ª chamada deveria esperar (c.err: $(cat "$T/c.err"))"; fi
 wait "$c"
 [ "$(cat "$T/c.out" 2>/dev/null)" = rodou ] && ok "3ª chamada roda quando a vaga libera" || bad "3ª chamada não rodou depois da liberação"

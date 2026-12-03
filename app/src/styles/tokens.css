@@ -1,36 +1,44 @@
 /* Tokens HSL do DESIGN.md (padrão shadcn). Escuro por padrão; claro por prefers-color-scheme ou data-theme. */
 :root {
-  --background: 240 6% 4%;
-  --foreground: 240 5% 95%;
-  --card: 240 5% 7%;
-  --popover: 240 5% 9.5%;
-  --primary: 248 90% 76%;
+  --background: 240 3% 7.5%;
+  --foreground: 240 3% 95%;
+  --card: 240 2% 12%;
+  --popover: 240 2% 15.5%;
+  --primary: 248 90% 78%;
   --primary-foreground: 248 30% 10%;
-  --muted: 240 4% 12%;
-  --muted-foreground: 240 4% 60%;
-  --border: 240 4% 14%;
-  --ring: 248 90% 76%;
+  --muted: 240 2% 17.5%;
+  --muted-foreground: 240 2% 70%;
+  --border: 240 2% 23%;
+  --ring: 248 90% 78%;
   --run: 152 55% 52%;
-  --run-suave: 152 28% 56%;
+  --run-suave: 152 28% 60%;
   --wait: 38 92% 60%;
   --wait-text: 38 92% 60%;
-  --done: 217 91% 66%;
-  --err: 0 80% 66%;
-  --idle: 240 5% 40%;
+  --done: 217 91% 68%;
+  --err: 0 80% 70%;
+  --idle: 240 2% 40%;
+  --aviso: 240 2% 19%;
+  --aviso-borda: 240 2% 30%;
+  --aviso-texto: 240 3% 88%;
+  --controle: 240 2% 48%;
+  --superficie-0: 240 3% 7.5%;
+  --superficie-1: 240 2% 12%;
+  --superficie-2: 240 2% 15.5%;
+  --superficie-3: 240 2% 20%;
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --background: 240 8% 96.5%;
-    --foreground: 240 10% 9%;
+    --background: 240 4% 96.5%;
+    --foreground: 240 4% 9%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
     --primary: 248 62% 56%;
     --primary-foreground: 0 0% 100%;
-    --muted: 240 6% 94.5%;
-    --muted-foreground: 240 5% 42%;
-    --border: 240 6% 90%;
+    --muted: 240 3% 94.5%;
+    --muted-foreground: 240 3% 40%;
+    --border: 240 3% 88%;
     --ring: 248 62% 56%;
     --run: 152 60% 30%;
     --run-suave: 152 38% 34%;
@@ -38,21 +46,29 @@
     --wait-text: 32 90% 32%;
     --done: 217 80% 46%;
     --err: 0 70% 48%;
-    --idle: 240 5% 62%;
+    --idle: 240 3% 62%;
+    --aviso: 240 3% 91%;
+    --aviso-borda: 240 3% 78%;
+    --aviso-texto: 240 4% 24%;
+    --controle: 240 3% 50%;
+    --superficie-0: 240 4% 94%;
+    --superficie-1: 240 4% 97.5%;
+    --superficie-2: 0 0% 100%;
+    --superficie-3: 240 3% 90%;
     color-scheme: light;
   }
 }
 
 :root[data-theme="light"] {
-  --background: 240 8% 96.5%;
-  --foreground: 240 10% 9%;
+  --background: 240 4% 96.5%;
+  --foreground: 240 4% 9%;
   --card: 0 0% 100%;
   --popover: 0 0% 100%;
   --primary: 248 62% 56%;
   --primary-foreground: 0 0% 100%;
-  --muted: 240 6% 94.5%;
-  --muted-foreground: 240 5% 42%;
-  --border: 240 6% 90%;
+  --muted: 240 3% 94.5%;
+  --muted-foreground: 240 3% 40%;
+  --border: 240 3% 88%;
   --ring: 248 62% 56%;
   --run: 152 60% 30%;
   --run-suave: 152 38% 34%;
@@ -60,9 +76,21 @@
   --wait-text: 32 90% 32%;
   --done: 217 80% 46%;
   --err: 0 70% 48%;
-  --idle: 240 5% 62%;
+  --idle: 240 3% 62%;
+  --aviso: 240 3% 91%;
+  --aviso-borda: 240 3% 78%;
+  --aviso-texto: 240 4% 24%;
+  --controle: 240 3% 50%;
+  --superficie-0: 240 4% 94%;
+  --superficie-1: 240 4% 97.5%;
+  --superficie-2: 0 0% 100%;
+  --superficie-3: 240 3% 90%;
   color-scheme: light;
 }
+
+/* Superfícies por camada (plano 172): a hierarquia vem do tom, não da borda.
+   0 = lateral e fundo da janela (um tom abaixo) · 1 = coluna principal (conversa) · 2 = compositor, cartões, popovers · 3 = hover e item selecionado.
+   Use SÓ estes quatro para fundos de estrutura (classes bg-superficie-0..3); bordas só onde separam algo sem tom. */
 
 /* Terminal: paleta própria por tema (xterm não lê variáveis CSS). Ver src/lib/theme.ts. */
 
@@ -73,4 +101,57 @@
   --dur-lenta: 220ms;
   --dur-saida: 140ms;
   --ease-podium: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Opção B (plano 172, commit separado e reversível): paleta neutra quente, dessaturada, estilo Claude.
+   A (acima) é o padrão; B só vale com <html data-paleta="neutra">. Razões de contraste no DESIGN.md. */
+:root[data-paleta="neutra"] {
+  --background: 30 3% 10.5%;
+  --card: 40 3% 14%;
+  --popover: 40 3% 17.5%;
+  --muted: 40 3% 19.5%;
+  --border: 40 3% 26%;
+  --foreground: 40 12% 93%;
+  --muted-foreground: 40 6% 72%;
+  --primary: 250 55% 79%;
+  --primary-foreground: 250 30% 12%;
+  --ring: 250 55% 79%;
+  --err: 0 85% 76%;
+  --run: 152 55% 54%;
+  --run-suave: 152 28% 60%;
+  --done: 217 91% 73%;
+  --aviso: 40 3% 24%;
+  --aviso-borda: 40 3% 34%;
+  --aviso-texto: 40 8% 88%;
+  --controle: 40 3% 48%;
+  --superficie-0: 30 3% 10.5%;
+  --superficie-1: 40 3% 14%;
+  --superficie-2: 40 3% 17.5%;
+  --superficie-3: 40 3% 22%;
+}
+:root[data-paleta="neutra"][data-theme="light"] {
+  --background: 40 20% 95%;
+  --card: 40 25% 98%;
+  --popover: 40 25% 98%;
+  --muted: 40 14% 92%;
+  --border: 40 12% 87%;
+  --foreground: 30 10% 10%;
+  --muted-foreground: 30 6% 38%;
+  --primary: 250 45% 50%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 250 45% 50%;
+  --run: 152 65% 24%;
+  --run-suave: 152 40% 28%;
+  --wait: 32 90% 26%;
+  --wait-text: 32 90% 26%;
+  --done: 217 80% 38%;
+  --err: 0 72% 40%;
+  --aviso: 40 12% 89%;
+  --aviso-borda: 40 10% 76%;
+  --aviso-texto: 30 8% 22%;
+  --controle: 40 6% 48%;
+  --superficie-0: 40 16% 92%;
+  --superficie-1: 40 20% 95%;
+  --superficie-2: 40 25% 98%;
+  --superficie-3: 40 12% 87%;
 }

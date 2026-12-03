@@ -23,6 +23,8 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
+      // plano 181: o cartão de deploy também consulta o daemon; repo sem [deploy] = 404, fora da fila combinada
+      if (String(url).endsWith("/deploy")) return new Response(JSON.stringify({ error: { code: "nao_encontrado", message: "sem [deploy]" } }), { status: 404 });
       chamadas.push({ method, url: String(url), body: init?.body ? String(init.body) : null });
       const r = respostas.shift();
       if (!r) throw new TypeError("sem resposta combinada");
@@ -120,13 +122,30 @@ describe("GitPanel", () => {
     expect(await screen.findByText("PR #9 · checks rodando")).toBeInTheDocument();
   });
 
-  it("plano 65: branch e 'sem commit' não aparecem; sem PR, ↑↓ nem worktree, a faixa some", async () => {
+  it("plano 65: branch e 'sem commit' não aparecem; sem PR, ↑↓, worktree nem alteração, a faixa some", async () => {
+    const s = sess();
+    respostas.push(json({ ...s, git: { ...base, dirty: 0 } }));
+    render(<GitPanel cfg={cfg} session={s} onChanged={() => {}} />);
+    await waitFor(() => expect(screen.queryByTestId("git-carregando")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("git-painel")).not.toBeInTheDocument();
+  });
+
+  it("plano 269: com alteração sem commit a faixa não aparece e não há botão Ver diff", async () => {
     const s = sess();
     respostas.push(json({ ...s, git: { ...base, dirty: 3 } }));
     render(<GitPanel cfg={cfg} session={s} onChanged={() => {}} />);
     await waitFor(() => expect(screen.queryByTestId("git-carregando")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("git-ver-diff")).not.toBeInTheDocument();
     expect(screen.queryByTestId("git-painel")).not.toBeInTheDocument();
-    expect(screen.queryByText(/sem commit|podium\/x/)).not.toBeInTheDocument();
+  });
+
+  it("plano 269: commits à frente (↑N) não abrem a faixa nem mostram Ver diff", async () => {
+    const s = sess();
+    respostas.push(json({ ...s, git: { ...base, dirty: 0, ahead: 2 } }));
+    render(<GitPanel cfg={cfg} session={s} onChanged={() => {}} />);
+    await waitFor(() => expect(screen.queryByTestId("git-carregando")).not.toBeInTheDocument());
+    expect(screen.queryByText("↑2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("git-ver-diff")).not.toBeInTheDocument();
   });
 
   it("pasta fora de repositório (git null) não mostra painel", async () => {
@@ -143,7 +162,7 @@ describe("GitPanel", () => {
     respostas.push(json({ ...s, git: { ...base, ahead: 2 } }));
     render(<GitPanel cfg={cfg} session={s} onChanged={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui ler o git agora");
-    expect(screen.getByText("↑2")).toBeInTheDocument();
+    expect(screen.queryByText("↑2")).not.toBeInTheDocument(); // plano 269
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });

@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import type { Funcionario, FuncionarioExecucao, FuncionariosResumo } from "@contrato/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Funcionario, FuncionariosResumo } from "@contrato/types";
 import type { FuncionariosCarga } from "@/hooks/useFuncionarios";
 import { cn } from "@/lib/cn";
-import { cronHumano } from "@/lib/cron-humano";
 import { formatUsd } from "@/lib/format";
-import { atrasado, erroDeExecutar, quandoSP, ROTULO_ESTADO_FUNC, ROTULO_EXEC, tomExec } from "@/lib/funcionarios";
-import { Badge, Button } from "./ui";
+import { Button } from "./ui";
 import { FuncionarioDetalhe, type FuncionariosApi } from "./FuncionarioDetalhe";
+import { CartaoAgente } from "./agentes/CartaoAgente";
+import { aplicarFiltro, contarFiltros, type ContagemFiltros } from "./agentes/estado";
+import { FiltrosAgentes } from "./agentes/FiltrosAgentes";
+import type { FiltroAgente, MetricasFuncionarios } from "./agentes/tipos";
+import { useMetricasPorAgente, useUltimasExecucoes } from "./agentes/useUltimasExecucoes";
+import { FuncionarioForm } from "./funcionarios/FuncionarioForm";
 
 interface Props {
   lista: Funcionario[];
@@ -16,19 +20,26 @@ interface Props {
   api: FuncionariosApi;
   /** Soma a cada evento `funcionario.*`: o detalhe aberto refaz histórico e caderno. */
   tick?: number;
+  /** Eventos por agente (`funcionario_id`): só o cartão do agente do evento refaz a última execução. Sem isso, vale o `tick` de todos. */
+  ticks?: Record<string, number>;
+  /** Métricas por agente (plano 140). `null`/ausente (daemon sem a rota): cartões sem sparkline, sem erro. */
+  metricas?: MetricasFuncionarios | null;
   onReload: () => void;
   onAtualizado: (f: Funcionario) => void;
   onOpenSession?: (id: string) => void;
   /** Celular: só ler, executar e pausar (a borda recusa o resto; a tela nem mostra). */
   celular?: boolean;
+  /** Abre direto o detalhe deste funcionário (link do feed). */
+  abrirId?: string | null;
 }
 
-const COR_TOM = { ok: "border-run/60 text-run", neutro: "", aviso: "border-wait/60 text-wait-text", erro: "border-err/60 text-err" } as const;
-
 export function FuncionariosView(p: Props) {
-  const [aberto, setAberto] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(p.abrirId ?? null);
+  useEffect(() => { if (p.abrirId) setAberto(p.abrirId); }, [p.abrirId]);
+  const [criando, setCriando] = useState(false);
+  const [aviso, setAviso] = useState("");
   const f = aberto ? p.lista.find((x) => x.id === aberto) : undefined;
-  if (p.carga === "carregando") return <p className="text-muted-foreground">Carregando os funcionários…</p>;
+  if (p.carga === "carregando") return <p className="text-muted-foreground">Carregando os agentes…</p>;
   if (p.carga === "erro")
     return (
       <div role="alert" className="flex items-center gap-2 rounded-2xl border border-err/60 p-3 text-err">
@@ -37,119 +48,137 @@ export function FuncionariosView(p: Props) {
       </div>
     );
   if (f)
-    return <FuncionarioDetalhe f={f} api={p.api} tick={p.tick ?? 0} celular={p.celular} onVoltar={() => setAberto(null)} onAtualizado={p.onAtualizado} onReload={p.onReload} onOpenSession={p.onOpenSession} />;
-  return <Lista {...p} onAbrir={setAberto} />;
-}
-
-function Lista({ tick, lista, resumo, api, celular, onAbrir, onAtualizado, onReload }: Props & { onAbrir: (id: string) => void }) {
-  const visiveis = lista.filter((f) => f.estado !== "aposentado");
+    return <FuncionarioDetalhe f={f} api={p.api} tick={p.tick ?? 0} metrica={p.metricas?.funcionarios.find((m) => m.funcionario_id === f.id)} celular={p.celular} onVoltar={() => setAberto(null)} onAtualizado={p.onAtualizado} onReload={p.onReload} onOpenSession={p.onOpenSession} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-      {resumo && <Topo resumo={resumo} />}
-      {visiveis.length === 0 ? (
-        <p data-testid="funcionarios-vazio" className="rounded-2xl border border-dashed border-border p-4 text-center text-muted-foreground">
-          Nenhum funcionário ainda. Um funcionário roda sozinho na agenda que você definir e entrega o resultado aqui.
-        </p>
-      ) : (
-        <ul aria-label="Funcionários" className="flex flex-col gap-3">
-          {visiveis.map((f) => (
-            <li key={f.id}>
-              <Linha tick={tick ?? 0} f={f} api={api} celular={celular} onAbrir={() => onAbrir(f.id)} onAtualizado={onAtualizado} onReload={onReload} />
-            </li>
-          ))}
-        </ul>
+    <>
+      {aviso && <p role="status" className="mb-2 rounded-xl border border-aviso-borda p-2 text-[12px] text-aviso-texto">{aviso}</p>}
+      <Painel {...p} onAbrir={setAberto} onNovo={p.celular ? undefined : () => { setAviso(""); setCriando(true); }} />
+      {criando && (
+        <FuncionarioForm
+          api={p.api}
+          onClose={() => setCriando(false)}
+          onSalvo={(novo, o) => {
+            setCriando(false);
+            p.onAtualizado(novo); // entra na lista já; o evento funcionario.criado refaz o resto
+            p.onReload();
+            if (o.aviso) setAviso(o.aviso);
+            setAberto(novo.id);
+          }}
+        />
       )}
-    </div>
+    </>
   );
 }
 
-function Topo({ resumo }: { resumo: FuncionariosResumo }) {
-  const teto = resumo.teto_global_mes_usd;
-  const estourou = teto > 0 && resumo.gasto_mes_usd >= teto;
-  return (
-    <div data-testid="funcionarios-topo" className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 text-[13px]">
-      <span title="Gasto de todos os funcionários no mês × teto global">
-        Gasto do mês <strong className={cn(estourou && "text-err")}>{formatUsd(resumo.gasto_mes_usd)}</strong> {teto > 0 ? `de ${formatUsd(teto)}` : "(sem teto global)"}
-      </span>
-      <span className="flex-1" />
-      {resumo.rodando > 0 && <Badge>{resumo.rodando} rodando</Badge>}
-      {resumo.atrasados > 0 && (
-        <Badge data-testid="atrasados" className="border-wait text-wait-text">
-          {resumo.atrasados} {resumo.atrasados === 1 ? "atrasado" : "atrasados"}
-        </Badge>
-      )}
-    </div>
-  );
-}
+function Painel({ tick, ticks, lista, resumo, metricas, api, celular, onAbrir, onNovo, onAtualizado, onReload }: Props & { onAbrir: (id: string) => void; onNovo?: () => void }) {
+  const [filtro, setFiltro] = useState<FiltroAgente>("todos");
+  const vivos = lista.filter((f) => f.estado !== "aposentado");
+  const { ultimas, refazer } = useUltimasExecucoes(api, vivos, ticks, tick ?? 0);
+  const metricaDe = useMetricasPorAgente(metricas);
+  const agora = new Date();
+  const contagem = contarFiltros(vivos, ultimas, agora);
+  const visiveis = aplicarFiltro(vivos, ultimas, filtro, agora);
 
-function Linha({ tick, f, api, celular, onAbrir, onAtualizado, onReload }: { tick: number; f: Funcionario; api: FuncionariosApi; celular?: boolean; onAbrir: () => void; onAtualizado: (f: Funcionario) => void; onReload: () => void }) {
-  const [ult, setUlt] = useState<FuncionarioExecucao | null>(null);
-  const [msg, setMsg] = useState("");
-  const chave = useRef(crypto.randomUUID());
-  const ligado = f.estado === "ativo";
-  const alternavel = f.estado === "ativo" || f.estado === "pausado";
-
-  // último estado: busca a execução mais recente só para o selo (a lista não traz); refaz a cada evento
+  // Callbacks estáveis (os cartões são memoizados): leem a versão mais recente das props por ref.
+  const ref = useRef({ api, onAtualizado, onReload, refazer });
   useEffect(() => {
-    let vivo = true;
-    api.execucoesFuncionario(f.id, undefined, 1).then((r) => vivo && setUlt(r.execucoes[0] ?? null)).catch(() => undefined);
-    return () => {
-      vivo = false;
-    };
-  }, [api, f.id, tick]);
+    ref.current = { api, onAtualizado, onReload, refazer };
+  });
+  const executar = useCallback(async (id: string, chave: string) => {
+    await ref.current.api.executarFuncionario(id, chave);
+    ref.current.refazer(id); // aceita: o cartão mostra "rodando" sem esperar o evento
+  }, []);
+  const alternar = useCallback(async (f: Funcionario) => {
+    ref.current.onAtualizado(await ref.current.api.estadoFuncionario(f.id, f.estado === "ativo" ? "pausado" : "ativo"));
+  }, []);
 
-  async function executar() {
-    setMsg("");
-    try {
-      await api.executarFuncionario(f.id, chave.current);
-      chave.current = crypto.randomUUID(); // aceita: o próximo clique é outra execução
-      onReload();
-    } catch (e) {
-      setMsg(erroDeExecutar(e));
-    }
-  }
-  async function alternar() {
-    setMsg("");
-    try {
-      onAtualizado(await api.estadoFuncionario(f.id, ligado ? "pausado" : "ativo"));
-    } catch (e) {
-      setMsg((e as Error).message || "Não consegui mudar o estado.");
-    }
-  }
-  const atras = atrasado(f);
   return (
-    <article data-testid={`funcionario-${f.id}`} className={cn("flex flex-col gap-2 rounded-2xl border bg-card p-3", atras ? "border-wait" : "border-border")}>
-      <header className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onAbrir} className="min-h-[32px] text-left font-semibold hover:underline">
-          {f.nome}
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden">
+      {(resumo || onNovo || vivos.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {vivos.length > 0 && <Topo resumo={resumo} contagem={contagem} onFiltro={setFiltro} celular={celular} />}
+          </div>
+          {onNovo && vivos.length > 0 && <Button variant="primary" onClick={onNovo}>Novo agente</Button>}
+        </div>
+      )}
+      {vivos.length === 0 ? (
+        <div data-testid="funcionarios-vazio" className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border p-6 text-center text-muted-foreground">
+          <p>Nenhum agente ainda. Um agente roda sozinho na agenda que você definir e entrega o resultado aqui.</p>
+          {onNovo && <Button variant="primary" onClick={onNovo}>Novo agente</Button>}
+        </div>
+      ) : (
+        <>
+          <FiltrosAgentes valor={filtro} contagem={contagem} onChange={setFiltro} celular={celular} />
+          {visiveis.length === 0 ? (
+            <div data-testid="filtro-vazio" className="flex flex-col items-start gap-2 rounded-2xl border border-dashed border-border p-4 text-muted-foreground">
+              <p>Nenhum agente neste filtro.</p>
+              <Button onClick={() => setFiltro("todos")} className={celular ? "min-h-[44px]" : undefined}>Ver todos</Button>
+            </div>
+          ) : (
+            <ul aria-label="Agentes" className={cn("grid gap-3", celular ? "grid-cols-1" : "grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]")}>
+              {visiveis.map((f) => (
+                <li key={f.id} className="flex min-w-0 flex-col [&>article]:flex-1">
+                  <CartaoAgente f={f} ult={ultimas[f.id]} metrica={metricaDe[f.id]} celular={celular} onAbrir={onAbrir} onExecutar={executar} onAlternar={alternar} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const CONTADOR = "inline-flex items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
+function Topo({ resumo, contagem, onFiltro, celular }: { resumo: FuncionariosResumo | null; contagem: ContagemFiltros; onFiltro: (f: FiltroAgente) => void; celular?: boolean }) {
+  const teto = resumo?.teto_global_mes_usd ?? 0;
+  const gasto = resumo?.gasto_mes_usd ?? 0;
+  const estourou = teto > 0 && gasto >= teto;
+  const pct = teto > 0 ? Math.min(100, Math.round((gasto / teto) * 100)) : 0;
+  const alvo = celular ? "min-h-[44px]" : "min-h-[28px]";
+  const rodando = resumo?.rodando ?? contagem.rodando;
+  const atrasados = resumo?.atrasados ?? 0;
+  return (
+    <div data-testid="funcionarios-topo" className="flex flex-wrap items-center gap-2 rounded-2xl bg-superficie-2 px-3 py-2 text-[13px]">
+      {resumo && (
+        <>
+          <span title="Gasto de todos os agentes no mês × teto global">
+            Gasto do mês <strong className={cn(estourou && "text-err")}>{formatUsd(gasto)}</strong> {teto > 0 ? `de ${formatUsd(teto)}` : "(sem teto global)"}
+          </span>
+          {teto > 0 && (
+            <div role="progressbar" aria-label="Gasto do mês × teto global" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+              <i className={cn("block h-full", estourou ? "bg-err" : pct >= 80 ? "bg-wait" : "bg-run")} style={{ width: `${pct}%` }} />
+            </div>
+          )}
+        </>
+      )}
+      <span className="flex-1" />
+      {rodando > 0 && (
+        <button type="button" onClick={() => onFiltro("rodando")} className={cn(CONTADOR, alvo, "border-run/60 text-run")}>
+          <span aria-hidden="true" className="inline-block size-2 rounded-full bg-run" />
+          {rodando} rodando
         </button>
-        {f.papel && <span className="text-[12px] text-muted-foreground">{f.papel}</span>}
-        <span className="flex-1" />
-        {atras && <Badge className="border-wait text-wait-text">atrasado</Badge>}
-        {f.estado !== "ativo" && <Badge>{ROTULO_ESTADO_FUNC[f.estado]}</Badge>}
-        {ult && <Badge data-testid="ultimo-estado" className={COR_TOM[tomExec(ult.estado)]}>{ROTULO_EXEC[ult.estado]}</Badge>}
-      </header>
-      <p className="text-[13px] text-muted-foreground">
-        {cronHumano(f.agenda_cron)}
-        {f.estado === "ativo" && f.proxima_execucao && ` · próxima ${quandoSP(f.proxima_execucao)}`}
-        {f.teto_mes_usd > 0 && ` · teto do mês ${formatUsd(f.teto_mes_usd)}`}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {alternavel && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={ligado}
-            aria-label={ligado ? `Pausar ${f.nome}` : `Ativar ${f.nome}`}
-            onClick={() => void alternar()}
-            className={cn("min-h-[32px] rounded-full border px-3 text-[12px] font-medium", ligado ? "border-run/60 text-run" : "border-border text-muted-foreground")}
-          >
-            {ligado ? "Ativo" : "Pausado"}
-          </button>
-        )}
-        {f.estado !== "aposentado" && <Button onClick={() => void executar()} className={celular ? "min-h-[44px]" : undefined}>Executar agora</Button>}
-        {msg && <span role="alert" className="text-[12px] text-err">{msg}</span>}
-      </div>
-    </article>
+      )}
+      {atrasados > 0 && (
+        <button type="button" data-testid="atrasados" onClick={() => onFiltro("precisam")} className={cn(CONTADOR, alvo, "border-wait text-wait-text")}>
+          <span aria-hidden="true" className="inline-block size-2 rounded-full bg-wait" />
+          {atrasados} {atrasados === 1 ? "atrasado" : "atrasados"}
+        </button>
+      )}
+      {contagem.precisam > 0 && (
+        <button type="button" onClick={() => onFiltro("precisam")} className={cn(CONTADOR, alvo, "border-wait/60 text-wait-text")}>
+          <span aria-hidden="true" className="inline-block size-2 rounded-full bg-wait" />
+          {contagem.precisam} {contagem.precisam === 1 ? "pede você" : "pedem você"}
+        </button>
+      )}
+      {contagem.falharam > 0 && (
+        <button type="button" onClick={() => onFiltro("falharam")} className={cn(CONTADOR, alvo, "border-err/60 text-err")}>
+          <span aria-hidden="true" className="inline-block size-2 rounded-full bg-err" />
+          {contagem.falharam} {contagem.falharam === 1 ? "falhou" : "falharam"}
+        </button>
+      )}
+    </div>
   );
 }

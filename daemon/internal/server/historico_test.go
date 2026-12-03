@@ -15,6 +15,7 @@ import (
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
 	"github.com/GabrielGertrudes07/podium/daemon/internal/session"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/store"
 )
 
 func (e *env) createTitled(title string, orch bool) api.Session {
@@ -273,5 +274,43 @@ func TestOrquestradoraNaoTemFerramentaDeRenovar(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "tools") {
 		t.Fatalf("tools/list não devolveu a lista (o teste não provaria nada): %s", raw)
+	}
+}
+
+// Plano 147: GET /v1/search?scope=conteudo devolve sessão, trecho e a posição da mensagem; scope desconhecido é 400.
+func TestBuscaConteudoPelaAPIDevolveSessaoTrechoEMensagem(t *testing.T) {
+	e := setup(t, "cat")
+	x := e.createTitled("Conversa do certificado", false)
+	st2, err := store.Open(e.dir) // segunda conexão (WAL) só para semear o índice, como faria o indexador
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	if err := st2.PutConteudo(context.Background(), x.ID, store.ConteudoCursor{Path: "/x", Offset: 9, Ord: 2}, []store.ConteudoMsg{
+		{Ord: 1, Role: "dono", UUID: "u1", Texto: "troque o certificado wildcard"},
+		{Ord: 2, Role: "agente", UUID: "u2", Texto: "certificado trocado"},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	code, _, b := e.do("GET", "/v1/search?scope=conteudo&q="+url.QueryEscape("wildcard"), "")
+	var l api.SearchList
+	_ = json.Unmarshal(b, &l)
+	if code != 200 || len(l.Items) != 1 {
+		t.Fatalf("scope=conteudo = %d %s", code, b)
+	}
+	h := l.Items[0]
+	if h.SessionID != x.ID || h.MsgOrd != 1 || h.MsgID != "u1" || h.Role != "dono" || !strings.Contains(h.Snippet, "«wildcard»") {
+		t.Errorf("hit = %+v", h)
+	}
+	// o scope padrão continua buscando só título/resumo/pedido: o texto da conversa não aparece nele
+	code, _, b = e.do("GET", "/v1/search?q="+url.QueryEscape("wildcard"), "")
+	_ = json.Unmarshal(b, &l)
+	if code != 200 || len(l.Items) != 0 {
+		t.Errorf("busca padrão achou conteúdo da conversa: %d %s", code, b)
+	}
+	for _, q := range []string{"scope=tudo&q=a", "scope=conteudo&q=", "scope=conteudo&q=" + url.QueryEscape(`"*()`)} {
+		if code, _, b := e.do("GET", "/v1/search?"+q, ""); code != 400 || errCode(b) != "invalid_request" {
+			t.Errorf("search?%s = %d %s, queria 400 invalid_request", q, code, b)
+		}
 	}
 }

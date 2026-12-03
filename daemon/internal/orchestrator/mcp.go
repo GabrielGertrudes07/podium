@@ -308,13 +308,14 @@ var toolCredencial = tool("pedir_credencial", "Pede ao dono uma senha ou chave f
 		"timeout_s": prop("integer", "1 a 600 (padrão 90), use até ~100; esgotar não é erro: chame de novo"),
 	}, "servico", "variaveis", "motivo")
 
-var toolReportar = tool("reportar_status", "Avisa a orquestradora (sua mãe) a etapa atual; concluida=true só com tudo pronto. Não substitui o relatório final.",
+var toolReportar = tool("reportar_status", "Avisa a mãe a etapa; concluida=true só com tudo pronto. Não substitui o relatório final.",
 	map[string]any{
-		"etapa":     prop("string", "o que fez (até 500 bytes)"),
-		"pr":        prop("string", "URL ou número"),
-		"commit":    prop("string", "hash"),
-		"testes":    prop("string", "resultado"),
-		"concluida": prop("boolean", "true: tudo pronto"),
+		"etapa":            prop("string", "o que fez (≤500 bytes)"),
+		"pr":               prop("string", "URL ou número"),
+		"commit":           prop("string", "hash"),
+		"testes":           prop("string", "resultado"),
+		"concluida":        prop("boolean", "true: tudo pronto"),
+		"preferir_compact": prop("boolean", "depuração longa"),
 	}, "etapa")
 
 var toolList = []map[string]any{
@@ -348,7 +349,12 @@ var toolList = []map[string]any{
 			"modelo":        prop("string", "modelo sugerido"),
 			"effort":        prop("string", "effort sugerido"),
 			"arquivos":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "arquivos ou pastas (com /) que o plano toca; o daemon avisa se outra frente os toca"},
+			"recursos":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "o que o worktree não isola (porta, banco/daemon de teste, pasta de dados, conta). Omitido = em série; [] vale; igual em 2 planos: o 2º espera"},
+			"depende_de":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "nºs de planos do esforço que devem concluir antes"},
+			"pedidos":       map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "ids de registrar_pedido que o plano atende; sem eles o daemon avisa"},
 		}, "esforco", "titulo", "contexto", "itens", "pronto_quando"),
+	tool("registrar_pedido", "Anota cada pedido novo do dono (curto, nas palavras dele) e devolve o id para criar_plano pedidos=[id].",
+		map[string]any{"texto": prop("string", "o pedido, até 600 caracteres")}, "texto"),
 	tool("registrar", "Acrescenta linha datada ao COORDENACAO.md do esforço; repetida em seguida não duplica.",
 		map[string]any{"esforco": prop("string", "nome do esforço"), "texto": prop("string", "o que registrar (até 4000 bytes)")}, "esforco", "texto"),
 	tool("enviar", "Envia texto a uma executora sua (como se o dono digitasse).",
@@ -357,6 +363,8 @@ var toolList = []map[string]any{
 		map[string]any{"id": prop("string", "id"), "bytes": prop("integer", "1 a 65536 (padrão 4096)"), "completo": prop("boolean", "true = 65536 bytes; não combina com bytes")}, "id"),
 	tool("ler_irma", "Só leitura: etapa, PR e últimas linhas de uma executora viva de OUTRA orquestradora da mesma pasta. Recusa a sua árvore (use ler).",
 		map[string]any{"id": prop("string", "id da executora irmã"), "bytes": prop("integer", "1 a 65536 (padrão 4096)"), "completo": prop("boolean", "true = 65536 bytes; não combina com bytes")}, "id"),
+	tool("buscar_historico", "Busca no texto das conversas passadas (pedidos do dono, respostas finais). Devolve sessão, trecho e nº da mensagem.",
+		map[string]any{"q": prop("string", "palavras"), "limite": prop("integer", "1 a 10 (padrão 5)")}, "q"),
 	tool("esperar", "Espera a executora terminar o turno (parada, precisa_voce ou encerrada) ou o tempo acabar; timeout não é erro.",
 		map[string]any{"id": prop("string", "id"), "timeout_s": prop("integer", dicaTimeout)}, "id"),
 	tool("esperar_filhas", "Espera QUALQUER executora sua mudar de estado, parar sem concluir ou reportar, ou o tempo acabar. Devolve eventos novos e o cursor; timeout não é erro.",
@@ -366,7 +374,7 @@ var toolList = []map[string]any{
 	tool("ajustar_sessao", "Troca modelo e/ou esforço de uma executora sua ou de você. Modelo vale já; esforço, no fim do turno.",
 		map[string]any{"id": prop("string", "id da executora (ou o seu)"), "modelo": prop("string", "id do modelo"), "esforco": prop("string", "low, medium, high, xhigh ou max")}, "id"),
 	tool("mover_conta", "Move uma executora sua PARADA para outra conta (retoma a conversa lá); trabalhando: 409.",
-		map[string]any{"id": prop("string", "id"), "conta": prop("string", "nome da conta de destino")}, "id", "conta"),
+		map[string]any{"id": prop("string", "id"), "conta": prop("string", "id ou nome da conta de destino")}, "id", "conta"),
 	tool("pedir_ao_dono", "Pede ao dono uma decisão que só ele toma (\"Precisa de você\"); aprovar só responde a você. Expira em 30 min (vale negado).",
 		map[string]any{"texto": prop("string", "o que ele decide (até 2000 bytes)"), "timeout_s": prop("integer", dicaTimeout)}, "texto"),
 	tool("decidir_pedido", "Decide os pedidos de permissão das SUAS executoras: acao=listar (padrão) mostra os pendentes; aprovar|negar decide `pedido`. Risco alto: negue com `motivo` ou use pedir_ao_dono.",
@@ -395,6 +403,27 @@ func tool(name, desc string, props map[string]any, required ...string) map[strin
 	}
 	return map[string]any{"name": name, "description": desc,
 		"inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
+}
+
+// idsDePedidos lê os ids de pedido de criar_plano: número ou texto numérico ("12"); qualquer outra coisa é erro, sem criar o plano.
+func idsDePedidos(raw []json.RawMessage) ([]int64, error) {
+	var ids []int64
+	for _, r := range raw {
+		var n json.Number
+		if err := json.Unmarshal(r, &n); err != nil {
+			var t string
+			if json.Unmarshal(r, &t) != nil {
+				return nil, fmt.Errorf("pedidos: id inválido %s (use o número que registrar_pedido devolveu)", string(r))
+			}
+			n = json.Number(strings.TrimSpace(t))
+		}
+		id, err := strconv.ParseInt(n.String(), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("pedidos: id inválido %s (use o número que registrar_pedido devolveu)", string(r))
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func decodeStrict(raw json.RawMessage, v any) error {
@@ -465,20 +494,45 @@ func (s *MCP) call(ctx context.Context, name string, raw json.RawMessage) (strin
 		return s.pedirParaVirar(ctx, in.Motivo, in.Titulo, in.TimeoutS)
 	case "criar_plano":
 		var in struct {
-			Esforco      string   `json:"esforco"`
-			Titulo       string   `json:"titulo"`
-			Contexto     string   `json:"contexto"`
-			Itens        []string `json:"itens"`
-			ProntoQuando string   `json:"pronto_quando"`
-			Risco        string   `json:"risco"`
-			Modelo       string   `json:"modelo"`
-			Effort       string   `json:"effort"`
-			Arquivos     []string `json:"arquivos"`
+			Esforco      string            `json:"esforco"`
+			Titulo       string            `json:"titulo"`
+			Contexto     string            `json:"contexto"`
+			Itens        []string          `json:"itens"`
+			ProntoQuando string            `json:"pronto_quando"`
+			Risco        string            `json:"risco"`
+			Modelo       string            `json:"modelo"`
+			Effort       string            `json:"effort"`
+			Arquivos     []string          `json:"arquivos"`
+			Recursos     []string          `json:"recursos"`
+			DependeDe    []int             `json:"depende_de"`
+			Pedidos      []json.RawMessage `json:"pedidos"` // plano 178 (aditivo): ids que registrar_pedido devolveu
 		}
 		if err := decodeStrict(raw, &in); err != nil {
 			return "", err
 		}
-		return s.criarPlano(ctx, entradaPlano{Arquivos: in.Arquivos, Esforco: in.Esforco, Titulo: in.Titulo, Contexto: in.Contexto, Itens: in.Itens, ProntoQuando: in.ProntoQuando, Risco: in.Risco, Modelo: in.Modelo, Effort: in.Effort})
+		ids, err := idsDePedidos(in.Pedidos)
+		if err != nil {
+			return "", err
+		}
+		return s.criarPlano(ctx, entradaPlano{Campos: true, Recursos: in.Recursos, DependeDe: in.DependeDe, Arquivos: in.Arquivos, Esforco: in.Esforco, Titulo: in.Titulo, Contexto: in.Contexto, Itens: in.Itens, ProntoQuando: in.ProntoQuando, Risco: in.Risco, Modelo: in.Modelo, Effort: in.Effort}, ids)
+	case "registrar_pedido":
+		var in struct {
+			Texto string `json:"texto"`
+		}
+		if err := decodeStrict(raw, &in); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(in.Texto) == "" {
+			return "", fmt.Errorf("texto é obrigatório")
+		}
+		var out api.PedidoNovoResponse
+		if err := s.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(s.Cfg.Parent)+"/pedidos", api.PedidoNovoRequest{Texto: in.Texto}, &out, nil); err != nil {
+			return "", err
+		}
+		if out.Duplicado {
+			return fmt.Sprintf("pedido já registrado: id %d (estado %s). Use esse id em criar_plano pedidos=[%d].", out.ID, out.Estado, out.ID), nil
+		}
+		return fmt.Sprintf("pedido registrado: id %d. Use em criar_plano pedidos=[%d] quando abrir o plano que o atende.", out.ID, out.ID), nil
 	case "registrar":
 		var in struct {
 			Esforco string `json:"esforco"`
@@ -577,6 +631,15 @@ func (s *MCP) call(ctx context.Context, name string, raw json.RawMessage) (strin
 			return "", err
 		}
 		return Moldura(in.ID, out.Status, out.Text, out.Truncated), nil
+	case "buscar_historico":
+		var in struct {
+			Q      string `json:"q"`
+			Limite int    `json:"limite"`
+		}
+		if err := decodeStrict(raw, &in); err != nil {
+			return "", err
+		}
+		return s.buscarHistorico(ctx, in.Q, in.Limite)
 	case "ler_irma":
 		var in struct {
 			ID       string `json:"id"`
@@ -677,7 +740,11 @@ func (s *MCP) call(ctx context.Context, name string, raw json.RawMessage) (strin
 			return "", err
 		}
 		s.marcar(in.ID)
-		return fmt.Sprintf("executora %s sendo movida para a conta %s (o daemon encerra e retoma lá; acompanhe com esperar_filhas)", in.ID, in.Conta), nil
+		destino := in.Conta
+		if out.MovingTo != "" {
+			destino = out.MovingTo // plano 258: o id que o daemon resolveu (o pedido pode vir com o nome)
+		}
+		return fmt.Sprintf("executora %s sendo movida para a conta %s (o daemon encerra e retoma lá; acompanhe com esperar_filhas)", in.ID, destino), nil
 	case "encerrar":
 		var in struct {
 			ID string `json:"id"`
@@ -868,7 +935,7 @@ func (s *MCP) criarCom(ctx context.Context, titulo, prompt, plano, modelo, esfor
 	aviso := ""
 	if plano != "" { // plano 91.8: antes de abrir, cruza os arquivos do plano com as outras frentes da mesma pasta
 		pf, _ := body["folder"].(string)
-		aviso = s.avisoSobreposicao(ctx, plano, pf)
+		aviso = s.avisoSobreposicao(ctx, plano, pf) + avisoCamposDoPlano(plano) // plano 190
 	}
 	err := s.do(ctx, http.MethodPost, "/v1/sessions", body, &out, map[string]string{"Idempotency-Key": idem})
 	if err != nil && ex.PlanoArq && strings.Contains(err.Error(), `unknown field "plano_arquivo"`) {
@@ -1481,4 +1548,56 @@ func (s *MCP) enviar(ctx context.Context, method, path string, payload []byte, h
 func conexaoRecusada(err error) bool {
 	var op *net.OpError
 	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// Teto do retorno de buscar_historico: o resultado vira contexto da orquestradora a cada turno que o relê, então fica curto
+// (cada trecho já vem cortado pelo daemon em ~16 palavras; aqui cortamos também o texto e o total).
+const (
+	buscaLimitePadrao = 5
+	buscaLimiteMax    = 10
+	buscaTetoBytes    = 3 << 10
+	buscaTrechoMax    = 240
+)
+
+// buscarHistorico consulta GET /v1/search?scope=conteudo e devolve linhas curtas: uma por achado.
+func (s *MCP) buscarHistorico(ctx context.Context, q string, limite int) (string, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return "", errors.New("q é obrigatório")
+	}
+	if limite == 0 {
+		limite = buscaLimitePadrao
+	}
+	if limite < 1 || limite > buscaLimiteMax {
+		return "", fmt.Errorf("limite deve ser de 1 a %d", buscaLimiteMax)
+	}
+	var out api.SearchList
+	path := "/v1/search?scope=conteudo&limit=" + strconv.Itoa(limite) + "&q=" + url.QueryEscape(q)
+	if err := s.do(ctx, http.MethodGet, path, nil, &out, nil); err != nil {
+		return "", err
+	}
+	if len(out.Items) == 0 {
+		return "nada encontrado no texto das conversas para esta busca", nil
+	}
+	var b strings.Builder
+	for i, h := range out.Items {
+		trecho := strings.Join(strings.Fields(h.Snippet), " ")
+		if r := []rune(trecho); len(r) > buscaTrechoMax {
+			trecho = string(r[:buscaTrechoMax]) + "…"
+		}
+		linha := fmt.Sprintf("%d. sessão %s (%s, %s) msg %d %s: %s\n", i+1, h.SessionID, h.Status, aspas(h.Title), h.MsgOrd, h.Role, trecho)
+		if b.Len()+len(linha) > buscaTetoBytes {
+			fmt.Fprintf(&b, "… (+%d achados cortados pelo teto de %d bytes; refine a busca)\n", len(out.Items)-i, buscaTetoBytes)
+			break
+		}
+		b.WriteString(linha)
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func aspas(t string) string {
+	if r := []rune(t); len(r) > 60 {
+		t = string(r[:60]) + "…"
+	}
+	return "“" + strings.Join(strings.Fields(t), " ") + "”"
 }

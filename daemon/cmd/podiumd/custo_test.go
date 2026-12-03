@@ -119,3 +119,14 @@ func TestCustoPonteAPontaDaTranscricaoAteARota(t *testing.T) {
 		t.Errorf("fila: %d, quer 501", w.Code)
 	}
 }
+
+func TestIntervaloCusto(t *testing.T) {
+	for _, c := range []struct {
+		vivas int
+		want  time.Duration
+	}{{0, 5 * time.Minute}, {1, time.Minute}, {7, time.Minute}} {
+		if got := intervaloCusto(c.vivas); got != c.want {
+			t.Errorf("vivas=%d: %v, quero %v", c.vivas, got, c.want)
+		}
+	}
+}

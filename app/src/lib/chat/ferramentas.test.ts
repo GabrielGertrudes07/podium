@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arquivoDaFerramenta, cortarSaida, diffDaFerramenta, fraseDaPermissao, rotuloFerramenta, rotuloPensou, SAIDA_MAX_LINHAS } from "./ferramentas";
+import { arquivoDaFerramenta, cortarSaida, diffDaFerramenta, fraseDaPermissao, humanizarChave, resumoDasFerramentas, parametrosDaFerramenta, tituloDaPermissao, rotuloFerramenta, rotuloPensou, SAIDA_MAX_LINHAS } from "./ferramentas";
 import { diffDeLinhas } from "./diff";
 import { caminhoDaMencao, comandosPara, mencaoNoCursor } from "./compositor";
 
@@ -96,5 +96,50 @@ describe("fraseDaPermissao", () => {
     expect(arquivoDaFerramenta("NotebookEdit", { notebook_path: "/p/n.ipynb" })).toBe("/p/n.ipynb");
     expect(arquivoDaFerramenta("Bash", { command: "ls" })).toBe("");
     expect(arquivoDaFerramenta("Write", null)).toBe("");
+  });
+});
+
+describe("resumoDasFerramentas (plano 172)", () => {
+  const casos: [string, string[], string][] = [
+    ["vazio", [], ""],
+    ["um comando", ["Bash"], "Rodou 1 comando"],
+    ["comandos e edições, na ordem da primeira aparição", ["Bash", "Edit", "Bash", "MultiEdit", "Bash"], "Rodou 3 comandos, editou 2 arquivos"],
+    ["leituras de tipos diferentes somam", ["Read", "Grep", "Glob", "LS"], "Leu 4 arquivos"],
+    ["criou + leu", ["Write", "Read"], "Criou 1 arquivo, leu 1 arquivo"],
+    ["subagente e web", ["Agent", "Task", "WebSearch"], "Chamou 2 subagentes, pesquisou na web 1 vez"],
+    ["ferramentas do Podium", ["mcp__podium__esperar", "mcp__podium__ler"], "Usou o Podium 2 vezes"],
+    ["desconhecida", ["Foo"], "Usou 1 ferramenta"],
+    ["lista de tarefas", ["TodoWrite", "TodoWrite"], "Atualizou a lista de tarefas"],
+  ];
+  it.each(casos)("%s", (_n, nomes, esperado) => {
+    expect(resumoDasFerramentas(nomes)).toBe(esperado);
+  });
+});
+
+describe("título e parâmetros da permissão (plano 166)", () => {
+  it.each([
+    ["mcp__erp__listar_contas", "O agente quer usar Listar contas de ERP"],
+    ["mcp__x__y", "O agente quer usar Y de X"],
+    ["Bash", "Quer rodar um comando no seu computador"],
+    ["Edit", "Quer alterar um arquivo"],
+    [undefined, "Quer usar uma ferramenta"],
+  ])("%s → %s", (nome, titulo) => {
+    expect(tituloDaPermissao(nome)).toBe(titulo);
+  });
+
+  it.each([
+    ["data_inicial", "Data inicial"],
+    ["dataInicial", "Data inicial"],
+    ["id", "Id"],
+  ])("rótulo %s → %s", (k, r) => expect(humanizarChave(k)).toBe(r));
+
+  it("parâmetros: valor longo é cortado com o texto completo guardado, objeto vira JSON compacto", () => {
+    const longo = "a".repeat(300);
+    const l = parametrosDaFerramenta({ dataInicial: "2026-01-01", filtro: { a: 1, b: [2] }, texto: longo, n: 5 });
+    expect(l[0]).toEqual({ rotulo: "Data inicial", valor: "2026-01-01" });
+    expect(l[1]).toEqual({ rotulo: "Filtro", valor: '{"a":1,"b":[2]}' });
+    expect(l[2].valor).toHaveLength(121);
+    expect(l[2].completo).toBe(longo);
+    expect(l[3].valor).toBe("5");
   });
 });

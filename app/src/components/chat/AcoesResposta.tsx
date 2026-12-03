@@ -11,7 +11,7 @@ export interface EnviarPara {
 }
 
 const BASE =
-  "inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:w-7";
+  "inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground/80 hover:bg-superficie-3 md:h-8 md:w-8 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:w-7";
 
 function Icone({ children }: { children: ReactNode }) {
   return (

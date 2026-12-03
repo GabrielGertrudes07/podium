@@ -118,7 +118,7 @@ func rotaDeDispositivo(method, p string) bool {
 			len(seg) == 1 && seg[0] == "models", // plano 88: catálogo (só leitura) para o seletor do celular
 			len(seg) == 2 && seg[0] == "push" && seg[1] == "vapid-key":
 			return true
-		case len(seg) == 3 && seg[0] == "sessions" && (seg[2] == "output" || seg[2] == "stream" || seg[2] == "chat" || seg[2] == "conversation"):
+		case len(seg) == 3 && seg[0] == "sessions" && (seg[2] == "output" || seg[2] == "stream" || seg[2] == "chat" || seg[2] == "conversation" || seg[2] == "anteriores"):
 			return true
 		case len(seg) == 4 && seg[0] == "sessions" && seg[2] == "artifacts" && seg[3] != "": // plano 67E: prévia de artifact no celular
 			return true
@@ -202,7 +202,7 @@ func (rm *Remote) Edge(mux, guarded http.Handler) http.Handler {
 			return
 		}
 		if ehEstadoFuncionario(r) && !soPausa(r) {
-			api.WriteError(w, http.StatusForbidden, api.CodeForbidden, "este dispositivo só pode pausar um funcionário; ativar e aposentar são do app do Mac")
+			api.WriteError(w, http.StatusForbidden, api.CodeForbidden, "este dispositivo só pode pausar um agente; ativar e aposentar são do app do Mac")
 			return
 		}
 		ctx := r.Context()

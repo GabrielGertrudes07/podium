@@ -19,7 +19,7 @@ type conectorFake struct {
 
 // Ícones de mentira (plano 43): desenhos simples, sem marca de ninguém.
 const (
-	iconeFakeLoja  = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#2f9e44"/><path d="M7 6h6a3 3 0 0 1 0 6H7zm0 6h7a3 3 0 0 1 0 6H7z" fill="#fff"/></svg>`
+	iconeFakeLoja   = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#2f9e44"/><path d="M7 6h6a3 3 0 0 1 0 6H7zm0 6h7a3 3 0 0 1 0 6H7z" fill="#fff"/></svg>`
 	iconeFakeGithub = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#24292f"/><circle cx="12" cy="12" r="6" fill="none" stroke="#fff" stroke-width="2"/></svg>`
 )
 
