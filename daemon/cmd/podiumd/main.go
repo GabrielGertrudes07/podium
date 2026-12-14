@@ -352,6 +352,8 @@ func runDaemon(addr string) {
 			Skills:      &conectores.Skills{},
 			Icones:      conectores.NovoIcones(filepath.Join(dir, "cache", "icones")),
 			ConfigDir:   func(account string) string { return expandHome(accSvc.Login(account).ClaudeConfigDir) },
+			// cadastro de servidor novo pode valer para todas as pastas (escopo usuário): esquece todas as listas
+			Gerenciador: &conectores.Gerenciador{Claude: claudeBin, Env: contaEnv, Mudou: func(string, string) { descobridor.InvalidarTudo() }},
 		},
 		Ciclo:           cicloSvc,
 		PastaEstado:     func(ctx context.Context, x store.Session) string { return cicloSvc.PastaDe(ctx, x.ID) },

@@ -67,6 +67,8 @@ export function ChatView({ cfg, session, ativa = true, handleRef, onAbrirTermina
       carregarConectores: () => api.getConectores(session.id),
       ligarConector: (id, ligado) => api.setConector(session.id, id, ligado),
       autenticarConector: (id) => api.autenticarConector(session.id, id),
+      adicionarConector: (pedido) => api.adicionarConector(session.id, pedido),
+      removerConector: (id) => api.removerConector(session.id, id),
       carregarIcone: (id) => api.iconeConector(session.id, id),
       abrirLogin: async (url) => {
         if (window.podium?.abrirLogin) return (await window.podium.abrirLogin(url)).ok;

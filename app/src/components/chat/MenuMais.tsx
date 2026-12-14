@@ -2,11 +2,11 @@
 // Desktop: o submenu abre ao lado do item (clique, hover ou →), do lado que couber na janela; sem espaço (plano 274) ele empilha como no celular. Celular: a folha troca de tela, com "Voltar" (alvos de 44 px).
 // Teclado: ↑/↓ andam pelos itens, Enter/Espaço ativam, → abre o submenu, ← e Esc voltam. Esc fecha o menu só depois de fechar o submenu.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
-import type { AutenticarConectorResponse, ConectorSessao, LigarConectorResponse, SkillItem } from "@contrato/types";
+import type { AutenticarConectorResponse, ConectorNovoRequest, ConectorNovoResponse, ConectorSessao, LigarConectorResponse, SkillItem } from "@contrato/types";
 import { cn } from "@/lib/cn";
 import { useLadoSubmenu } from "@/hooks/useFlutuante";
 import { alturaDoSubmenu, areaVisivel, type LadoSubmenu } from "@/lib/flutuante";
-import { conectoresComProblema } from "@/lib/chat/menuMais";
+import { conectoresComProblema, montarPedidoConector, type RascunhoConector } from "@/lib/chat/menuMais";
 import { IconeCadeado } from "./IconesMenu";
 import { ConectorIcone } from "@/components/ConectorIcone";
 
@@ -16,6 +16,10 @@ export interface MenuMaisDados {
   carregarConectores: () => Promise<ConectorSessao[]>;
   ligarConector: (id: string, ligado: boolean) => Promise<LigarConectorResponse>;
   autenticarConector: (id: string) => Promise<AutenticarConectorResponse>;
+  /** Cadastra um servidor MCP novo (e liga nesta sessão). Ausente = sem o formulário "Adicionar conector". */
+  adicionarConector?: (pedido: ConectorNovoRequest) => Promise<ConectorNovoResponse>;
+  /** Tira um servidor do usuário ou do projeto da configuração do Claude Code. Ausente = sem o botão Remover. */
+  removerConector?: (id: string) => Promise<void>;
   /** Plano 43: ícone do conector (data URL) ou null quando não há; ausente = só a inicial do serviço. */
   carregarIcone?: (id: string) => Promise<string | null>;
   /** Abre a URL de login no navegador; false = não consegui abrir. */
@@ -152,6 +156,7 @@ export function MenuMais({ celular, rodando, dados, onUpload, onSkill, onCredenc
 
   const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
     const alvo = e.target as HTMLElement;
+    if (alvo.matches("input, textarea, select")) return; // no formulário "Adicionar conector" as setas andam no texto
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       const itens = itensDaLista(alvo);
       if (itens.length === 0) return;
@@ -357,6 +362,9 @@ function PainelConectores({
   const [notas, setNotas] = useState<Record<string, Nota | undefined>>({});
   const [logins, setLogins] = useState<Record<string, Login | undefined>>({});
   const [ajuda, setAjuda] = useState(false);
+  const [novo, setNovo] = useState(false);
+  const [aviso, setAviso] = useState<Nota | null>(null);
+  const [confirmarRemover, setConfirmarRemover] = useState<string | null>(null);
   const itens = carga.estado === "ok" ? carga.itens : [];
   const marcar = (id: string, ligado: boolean) =>
     setCarga((atual) => (atual.estado === "ok" ? { estado: "ok", itens: atual.itens.map((c) => (c.id === id ? { ...c, ligado } : c)) } : atual));
@@ -393,6 +401,28 @@ function PainelConectores({
       setNotas((n) => ({ ...n, [c.id]: { tipo: "erro", texto: `Não consegui iniciar o login de ${c.nome}. Tente de novo.` } }));
     }
   };
+  const remover = async (c: ConectorSessao) => {
+    if (!dados.removerConector) return;
+    setConfirmarRemover(null);
+    setOcupados((o) => ({ ...o, [c.id]: true }));
+    setNotas((n) => ({ ...n, [c.id]: undefined }));
+    try {
+      await dados.removerConector(c.id);
+      setCarga((atual) => (atual.estado === "ok" ? { estado: "ok", itens: atual.itens.filter((x) => x.id !== c.id) } : atual));
+      setAviso({ tipo: "ok", texto: `${c.nome} foi removido.` });
+    } catch (e) {
+      setNotas((n) => ({ ...n, [c.id]: { tipo: "erro", texto: e instanceof Error && e.message ? e.message : `Não consegui remover ${c.nome}.` } }));
+    } finally {
+      setOcupados((o) => ({ ...o, [c.id]: false }));
+    }
+  };
+  const adicionado = (nome: string, r: ConectorNovoResponse) => {
+    setNovo(false);
+    const quando = r.aplica_em === "proximo_turno" ? " Vale a partir da próxima resposta." : "";
+    setAviso(r.ligado ? { tipo: "ok", texto: `${nome} foi adicionado e ligado nesta sessão.${quando}` } : { tipo: "ok", texto: r.aviso || `${nome} foi adicionado.` });
+    onRecarregar();
+  };
+
   const jaEntrei = (c: ConectorSessao) => {
     setLogins((l) => ({ ...l, [c.id]: undefined }));
     onRecarregar();
@@ -420,6 +450,19 @@ function PainelConectores({
               <ConectorIcone id={c.id} nome={c.nome} carregar={dados.carregarIcone} />
               <span className="min-w-0 flex-1 truncate text-[13.5px]">{c.nome}</span>
               {problema && <span className="flex-none text-aviso-texto" title={c.aviso}><Alerta /><span className="sr-only">{semLogin ? "Precisa entrar" : "Com problema"}</span></span>}
+              {dados.removerConector && (c.origem === "usuario" || c.origem === "projeto") && (
+                <button
+                  type="button"
+                  data-nav
+                  aria-label={`Remover ${c.nome}`}
+                  title="Remover da configuração"
+                  disabled={ocupados[c.id]}
+                  onClick={() => setConfirmarRemover((v) => (v === c.id ? null : c.id))}
+                  className={cn("flex flex-none items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50", celular ? "h-11 w-11" : "h-7 w-7")}
+                >
+                  <Icone className="h-[15px] w-[15px]"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></Icone>
+                </button>
+              )}
               <button
                 type="button"
                 role="switch"
@@ -436,6 +479,15 @@ function PainelConectores({
               </button>
             </div>
             {problema && c.aviso && <p className="pb-1 pl-[34px] text-[12px] text-aviso-texto">{c.aviso}</p>}
+            {confirmarRemover === c.id && (
+              <div className="pb-1 pl-[34px]">
+                <p className="pb-1 text-[12px] text-muted-foreground">Remover {c.nome} da configuração do Claude Code? Some de todas as sessões desta conta.</p>
+                <div className="flex gap-1.5">
+                  <button type="button" data-nav onClick={() => void remover(c)} className="min-h-[44px] rounded-full bg-err px-3 text-[12.5px] text-white hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">Remover</button>
+                  <button type="button" data-nav onClick={() => setConfirmarRemover(null)} className="min-h-[44px] rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">Cancelar</button>
+                </div>
+              </div>
+            )}
             {semLogin && !login && (
               <div className="pb-1 pl-[34px]">
                 <button type="button" data-nav onClick={() => void entrar(c)} className="min-h-[44px] rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:min-h-[32px]">
@@ -456,11 +508,119 @@ function PainelConectores({
           </div>
         );
       })}
+      {aviso && <p role={aviso.tipo === "erro" ? "alert" : "status"} className={cn("px-3 py-1 text-[12px]", aviso.tipo === "erro" ? "text-err" : "text-muted-foreground")}>{aviso.texto}</p>}
       <div role="separator" className="my-1 h-px bg-border" />
+      {dados.adicionarConector && !novo && (
+        <button type="button" role="menuitem" data-nav onClick={() => { setNovo(true); setAviso(null); }} className={LINHA}>
+          <Icone className="h-[16px] w-[16px]"><path d="M12 5v14M5 12h14" /></Icone>
+          Adicionar conector
+        </button>
+      )}
+      {dados.adicionarConector && novo && <FormNovoConector celular={celular} adicionar={dados.adicionarConector} onPronto={adicionado} onCancelar={() => setNovo(false)} />}
       <button type="button" role="menuitem" data-nav aria-expanded={ajuda} onClick={() => setAjuda((v) => !v)} className={LINHA}>
         Gerenciar conectores
       </button>
-      {ajuda && <p className="px-3 pb-1.5 text-[12px] text-muted-foreground">Os conectores vêm da sua conta do Claude (claude.ai › Conectores), dos seus servidores MCP e do .mcp.json do projeto. Todos começam desligados em cada sessão; adicione ou remova por lá e reabra este menu.</p>}
+      {ajuda && <p className="px-3 pb-1.5 text-[12px] text-muted-foreground">Os conectores vêm da sua conta do Claude (claude.ai › Conectores), dos seus servidores MCP e do .mcp.json do projeto. Todos começam desligados em cada sessão. Os que você adiciona aqui entram na configuração do Claude Code da conta desta sessão; os do claude.ai e de plugins se gerenciam na origem.</p>}
     </div>
+  );
+}
+
+const CAMPO = "w-full rounded-[10px] border border-border bg-background px-2.5 py-1.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+const ROTULO = "block pb-0.5 text-[11.5px] text-muted-foreground";
+
+/** Formulário "Adicionar conector": cadastra um servidor MCP na configuração do Claude Code e liga nesta sessão. */
+function FormNovoConector({
+  celular,
+  adicionar,
+  onPronto,
+  onCancelar,
+}: {
+  celular: boolean;
+  adicionar: (pedido: ConectorNovoRequest) => Promise<ConectorNovoResponse>;
+  onPronto: (nome: string, r: ConectorNovoResponse) => void;
+  onCancelar: () => void;
+}) {
+  const [r, setR] = useState<RascunhoConector>({ nome: "", tipo: "http", escopo: "usuario", alvo: "", credenciais: "" });
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const primeiro = useRef<HTMLInputElement>(null);
+  useEffect(() => primeiro.current?.focus(), []);
+  const muda = <K extends keyof RascunhoConector>(k: K, v: RascunhoConector[K]) => setR((x) => ({ ...x, [k]: v }));
+  const remoto = r.tipo !== "stdio";
+  const alto = celular ? "min-h-[44px]" : "min-h-[32px]";
+
+  const enviar = async () => {
+    const m = montarPedidoConector(r);
+    if (!m.ok) {
+      setErro(m.erro);
+      return;
+    }
+    setErro(null);
+    setEnviando(true);
+    try {
+      onPronto(m.pedido.nome, await adicionar(m.pedido));
+    } catch (e) {
+      setErro(e instanceof Error && e.message ? e.message : "Não consegui adicionar o conector. Tente de novo.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <form
+      data-testid="form-novo-conector"
+      className="space-y-2 px-3 pb-2 pt-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void enviar();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCancelar();
+        }
+      }}
+    >
+      <p className="text-[12.5px] font-medium">Adicionar conector</p>
+      <label className="block">
+        <span className={ROTULO}>Nome</span>
+        <input ref={primeiro} className={CAMPO} value={r.nome} onChange={(e) => muda("nome", e.target.value)} placeholder="ex.: sentry" autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="block">
+        <span className={ROTULO}>Tipo</span>
+        <select className={CAMPO} value={r.tipo} onChange={(e) => muda("tipo", e.target.value as RascunhoConector["tipo"])}>
+          <option value="http">Remoto (HTTP)</option>
+          <option value="sse">Remoto (SSE)</option>
+          <option value="stdio">Programa local (stdio)</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className={ROTULO}>{remoto ? "Endereço (URL)" : "Comando"}</span>
+        <input className={CAMPO} value={r.alvo} onChange={(e) => muda("alvo", e.target.value)} placeholder={remoto ? "https://mcp.exemplo.com/mcp" : "npx -y @empresa/servidor-mcp"} autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="block">
+        <span className={ROTULO}>{remoto ? "Headers (opcional, um por linha: Nome: valor)" : "Variáveis de ambiente (opcional, uma por linha: NOME=valor)"}</span>
+        <textarea className={cn(CAMPO, "min-h-[52px] resize-y font-mono text-[12px]")} value={r.credenciais} onChange={(e) => muda("credenciais", e.target.value)} placeholder={remoto ? "Authorization: Bearer …" : "API_KEY=…"} autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="block">
+        <span className={ROTULO}>Onde guardar</span>
+        <select className={CAMPO} value={r.escopo} onChange={(e) => muda("escopo", e.target.value as RascunhoConector["escopo"])}>
+          <option value="usuario">Todas as pastas (minha conta)</option>
+          <option value="local">Só a pasta desta sessão</option>
+          <option value="projeto">Projeto (.mcp.json, sem credenciais)</option>
+        </select>
+      </label>
+      {!remoto && <p className="text-[11.5px] text-muted-foreground">Programa local roda no seu computador com as suas permissões: só adicione o que você confia.</p>}
+      {erro && <p role="alert" className="text-[12px] text-err">{erro}</p>}
+      {enviando && <p role="status" className="text-[12px] text-muted-foreground">Adicionando e conectando… (pode levar uns 15 s)</p>}
+      <div className="flex gap-1.5">
+        <button type="submit" data-nav disabled={enviando} className={cn("rounded-full bg-primary px-3 text-[12.5px] text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50", alto)}>
+          Adicionar
+        </button>
+        <button type="button" data-nav disabled={enviando} onClick={onCancelar} className={cn("rounded-full border border-border px-3 text-[12.5px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50", alto)}>
+          Cancelar
+        </button>
+      </div>
+    </form>
   );
 }

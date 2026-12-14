@@ -34,6 +34,8 @@ var Rotas = []string{
 	"GET /v1/sessions/{id}/anteriores",
 	"POST /v1/sessions/{id}/anexos",
 	"GET /v1/sessions/{id}/connectors",
+	"POST /v1/sessions/{id}/connectors",
+	"DELETE /v1/sessions/{id}/connectors/{connId}",
 	"PUT /v1/sessions/{id}/connectors/{connId}",
 	"POST /v1/sessions/{id}/connectors/{connId}/autenticar",
 	"GET /v1/sessions/{id}/connectors/{connId}/icon",

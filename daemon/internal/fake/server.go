@@ -178,6 +178,8 @@ func (s *Server) Handler() http.Handler {
 
 	// plano 25: conectores (MCP) por sessão e skills
 	mux.HandleFunc("GET /v1/sessions/{id}/connectors", s.listConectores)
+	mux.HandleFunc("POST /v1/sessions/{id}/connectors", s.postConector)
+	mux.HandleFunc("DELETE /v1/sessions/{id}/connectors/{connId}", s.deleteConector)
 	mux.HandleFunc("PUT /v1/sessions/{id}/connectors/{connId}", s.putConector)
 	mux.HandleFunc("POST /v1/sessions/{id}/connectors/{connId}/autenticar", s.autenticarConector)
 	mux.HandleFunc("GET /v1/sessions/{id}/connectors/{connId}/icon", s.iconeConector) // plano 43

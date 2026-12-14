@@ -3,6 +3,8 @@ package server
 // Plano 25: conectores (MCP) por sessão e lista de skills. Contrato em docs/API.md e docs/types.ts; o app (plano 26) usa estas rotas.
 //
 //	GET  /v1/sessions/{id}/connectors                       lista (nunca URL, comando, env nem header)
+//	POST /v1/sessions/{id}/connectors                       cadastra um servidor MCP novo (claude mcp add-json) → {id, ligado}
+//	DELETE /v1/sessions/{id}/connectors/{connId}            tira o servidor da configuração do Claude Code
 //	PUT  /v1/sessions/{id}/connectors/{connId}              {ligado} → {aplica_em: "agora"|"proximo_turno"}
 //	POST /v1/sessions/{id}/connectors/{connId}/autenticar   → {url?, instrucao}
 //	GET  /v1/sessions/{id}/connectors/{connId}/icon         bytes do ícone (png, ico, webp, svg) ou 404 sem_icone (plano 43)
@@ -26,6 +28,8 @@ const HeaderAviso = "X-Podium-Aviso"
 
 func (s *Server) mountConectores(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/sessions/{id}/connectors", s.listarConectores)
+	mux.HandleFunc("POST /v1/sessions/{id}/connectors", s.adicionarConector)
+	mux.HandleFunc("DELETE /v1/sessions/{id}/connectors/{connId}", s.removerConector)
 	mux.HandleFunc("PUT /v1/sessions/{id}/connectors/{connId}", s.ligarConector)
 	mux.HandleFunc("POST /v1/sessions/{id}/connectors/{connId}/autenticar", s.autenticarConector)
 	mux.HandleFunc("GET /v1/sessions/{id}/connectors/{connId}/icon", s.iconeConector)
@@ -65,6 +69,27 @@ func (s *Server) ligarConector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) adicionarConector(w http.ResponseWriter, r *http.Request) {
+	var req api.ConectorNovoRequest
+	if !decodeBodyMax(w, r, &req, false, 64<<10) {
+		return
+	}
+	out, err := s.m.AdicionarConector(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		writeErrConector(w, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusCreated, out)
+}
+
+func (s *Server) removerConector(w http.ResponseWriter, r *http.Request) {
+	if err := s.m.RemoverConector(r.Context(), r.PathValue("id"), r.PathValue("connId")); err != nil {
+		writeErrConector(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) autenticarConector(w http.ResponseWriter, r *http.Request) {

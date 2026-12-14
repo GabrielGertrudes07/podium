@@ -2028,6 +2028,28 @@ export interface ConectorAutenticarResponse {
   instrucao: string;
 }
 
+/** ConectorNovoRequest é o corpo de POST /v1/sessions/{id}/connectors: cadastra um servidor MCP pelo `claude mcp add-json`. URL e headers são dos tipos http/sse; comando, args e env, do stdio. Nada disto volta em resposta, log ou banco. */
+export interface ConectorNovoRequest {
+  nome: string;
+  tipo: string;
+  escopo?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  comando?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  /** Ligar liga o conector nesta sessão logo depois de cadastrar (padrão do app: true). */
+  ligar?: boolean;
+}
+
+/** ConectorNovoResponse diz o id com que o conector aparece na lista e, com Ligar, quando a troca vale (vazio se não ligou). */
+export interface ConectorNovoResponse {
+  id: string;
+  ligado: boolean;
+  aplica_em?: string;
+  aviso?: string;
+}
+
 /** Skill é um item de GET /v1/skills?session={id}. Nome é o que se digita depois da barra (/nome). */
 export interface Skill {
   nome: string;

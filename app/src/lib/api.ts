@@ -52,6 +52,8 @@ import type {
   DaemonStatus,
   AnexoSalvo,
   AutenticarConectorResponse,
+  ConectorNovoRequest,
+  ConectorNovoResponse,
   ConectorSessao,
   LigarConectorRequest,
   LigarConectorResponse,
@@ -193,6 +195,9 @@ export const SETUP_TIMEOUT_MS = 40_000;
 
 /** Enviar até 20 MB para o próprio computador leva bem mais que as outras rotas. */
 export const ANEXO_TIMEOUT_MS = 60_000;
+
+/** Cadastrar e já ligar um conector espera o `claude mcp add-json` e a descoberta nova (`claude mcp list`, ~14 s). */
+export const CONECTOR_NOVO_TIMEOUT_MS = 60_000;
 
 export class Api {
   constructor(
@@ -434,6 +439,19 @@ export class Api {
   setConector(id: string, connId: string, ligado: boolean): Promise<LigarConectorResponse> {
     const body: LigarConectorRequest = { ligado };
     return this.req("PUT", `/v1/sessions/${encodeURIComponent(id)}/connectors/${encodeURIComponent(connId)}`, body);
+  }
+
+  /**
+   * Cadastra um servidor MCP novo na configuração do Claude Code da conta da sessão (e, com `ligar`, já liga nela). Demora: ligar
+   * espera a descoberta nova (`claude mcp list`, ~14 s).
+   */
+  adicionarConector(id: string, body: ConectorNovoRequest): Promise<ConectorNovoResponse> {
+    return this.req("POST", `/v1/sessions/${encodeURIComponent(id)}/connectors`, body, {}, CONECTOR_NOVO_TIMEOUT_MS);
+  }
+
+  /** Tira o servidor da configuração do Claude Code (vale para todas as sessões da conta); só origem `usuario` ou `projeto`. */
+  removerConector(id: string, connId: string): Promise<void> {
+    return this.req("DELETE", `/v1/sessions/${encodeURIComponent(id)}/connectors/${encodeURIComponent(connId)}`, undefined, {}, CONECTOR_NOVO_TIMEOUT_MS);
   }
 
   /** Conector em `precisa_login`: devolve a `url` de login (abrir no navegador) ou só a `instrucao`. */

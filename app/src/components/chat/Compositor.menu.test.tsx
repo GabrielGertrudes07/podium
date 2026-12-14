@@ -348,6 +348,73 @@ describe("menu + do compositor (plano 26)", () => {
       });
     });
 
+    describe("adicionar e remover conector", () => {
+      it("sem a função no daemon, não mostra o formulário nem o Remover", async () => {
+        const u = userEvent.setup();
+        montar({}, dadosFalsos({ carregarConectores: vi.fn(async () => [con({ id: "meu", origem: "usuario" })]) }));
+        await abrirConectores(u);
+        await screen.findByRole("switch", { name: "meu" });
+        expect(screen.queryByRole("menuitem", { name: "Adicionar conector" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Remover meu" })).toBeNull();
+      });
+
+      it("adiciona um remoto com header: manda o pedido, avisa e recarrega a lista", async () => {
+        const u = userEvent.setup();
+        const dados = dadosFalsos({ adicionarConector: vi.fn(async () => ({ id: "usuario-sentry-abc123", ligado: true, aplica_em: "agora" as const })) });
+        montar({}, dados);
+        await abrirConectores(u);
+        await u.click(await screen.findByRole("menuitem", { name: "Adicionar conector" }));
+        const form = screen.getByTestId("form-novo-conector");
+        await u.type(within(form).getByLabelText("Nome"), "sentry");
+        await u.type(within(form).getByLabelText("Endereço (URL)"), "https://mcp.exemplo.test/mcp");
+        await u.type(within(form).getByLabelText(/Headers/), "Authorization: Bearer FALSO");
+        await u.click(within(form).getByRole("button", { name: "Adicionar" }));
+        await waitFor(() =>
+          expect(dados.adicionarConector).toHaveBeenCalledWith({ nome: "sentry", tipo: "http", escopo: "usuario", ligar: true, url: "https://mcp.exemplo.test/mcp", headers: { Authorization: "Bearer FALSO" } }),
+        );
+        expect(await screen.findByText("sentry foi adicionado e ligado nesta sessão.")).toBeInTheDocument();
+        expect(screen.queryByTestId("form-novo-conector")).toBeNull();
+        expect(dados.carregarConectores).toHaveBeenCalledTimes(2);
+      });
+
+      it("pedido inválido não chama o daemon; erro do daemon aparece no formulário", async () => {
+        const u = userEvent.setup();
+        const adicionarConector = vi.fn(async () => {
+          throw new Error("Já existe um conector com esse nome.");
+        });
+        montar({}, dadosFalsos({ adicionarConector }));
+        await abrirConectores(u);
+        await u.click(await screen.findByRole("menuitem", { name: "Adicionar conector" }));
+        const form = screen.getByTestId("form-novo-conector");
+        await u.type(within(form).getByLabelText("Nome"), "meu srv");
+        await u.click(within(form).getByRole("button", { name: "Adicionar" }));
+        expect((await within(form).findByRole("alert")).textContent).toContain("Nome");
+        expect(adicionarConector).not.toHaveBeenCalled();
+        await u.clear(within(form).getByLabelText("Nome"));
+        await u.type(within(form).getByLabelText("Nome"), "srv");
+        await u.selectOptions(within(form).getByLabelText("Tipo"), "stdio");
+        await u.type(within(form).getByLabelText("Comando"), "npx -y pacote");
+        await u.click(within(form).getByRole("button", { name: "Adicionar" }));
+        expect((await within(form).findByRole("alert")).textContent).toContain("Já existe um conector");
+        expect(adicionarConector).toHaveBeenCalledWith({ nome: "srv", tipo: "stdio", escopo: "usuario", ligar: true, comando: "npx", args: ["-y", "pacote"] });
+      });
+
+      it("remove só servidor do usuário/projeto, depois de confirmar", async () => {
+        const u = userEvent.setup();
+        const removerConector = vi.fn(async () => {});
+        montar({}, dadosFalsos({ removerConector, carregarConectores: vi.fn(async () => [con({ id: "meu", origem: "usuario" }), con({ id: "Gmail" })]) }));
+        await abrirConectores(u);
+        await screen.findByRole("switch", { name: "meu" });
+        expect(screen.queryByRole("button", { name: "Remover Gmail" })).toBeNull();
+        await u.click(screen.getByRole("button", { name: "Remover meu" }));
+        expect(removerConector).not.toHaveBeenCalled();
+        await u.click(screen.getByRole("button", { name: "Remover" }));
+        await waitFor(() => expect(removerConector).toHaveBeenCalledWith("meu"));
+        await waitFor(() => expect(screen.queryByRole("switch", { name: "meu" })).toBeNull());
+        expect(screen.getByText("meu foi removido.")).toBeInTheDocument();
+      });
+    });
+
     it("'Gerenciar conectores' explica de onde vêm", async () => {
       const u = userEvent.setup();
       montar();

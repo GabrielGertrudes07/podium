@@ -31,6 +31,8 @@ type ConectoresOpt struct {
 	Icones *conectores.Icones
 	// ConfigDir devolve o diretório de configuração do Claude da conta (onde ficam skills e plugins); "" = ~/.claude.
 	ConfigDir func(account string) string
+	// Gerenciador (opcional): cadastra e remove servidores MCP pela configuração do Claude Code; nil = rotas de cadastro indisponíveis.
+	Gerenciador *conectores.Gerenciador
 }
 
 // ErrConectorNaoExiste: o id não é de nenhum conector desta sessão.
@@ -480,4 +482,106 @@ func (m *Manager) Skills(ctx context.Context, id string) ([]api.Skill, error) {
 		out = []api.Skill{}
 	}
 	return out, nil
+}
+
+// sessaoClaudeParaGerenciar carrega a sessão e confere que dá para cadastrar ou remover conector nela.
+func (m *Manager) sessaoClaudeParaGerenciar(ctx context.Context, id string) (store.Session, error) {
+	x, err := m.st.GetSession(ctx, id)
+	if err != nil {
+		return x, err
+	}
+	if x.Agent != api.AgentClaude {
+		return x, &InvalidError{AvisoCodexSemConectores}
+	}
+	if err := m.conectoresAtivos(); err != nil {
+		return x, err
+	}
+	if m.opt.Conectores.Gerenciador == nil {
+		return x, &InvalidError{"o cadastro de conectores não está disponível neste daemon"}
+	}
+	return x, nil
+}
+
+// erroGerenciar traduz os erros do Gerenciador para os do Manager (400 com a mensagem para o dono).
+func erroGerenciar(err error) error {
+	var inv *conectores.ErrInvalido
+	switch {
+	case errors.As(err, &inv):
+		return &InvalidError{inv.Msg}
+	case errors.Is(err, conectores.ErrNomeEmUso):
+		return &InvalidError{"Já existe um conector com esse nome. Escolha outro nome ou remova o antigo."}
+	}
+	return err
+}
+
+// AdicionarConector é POST /v1/sessions/{id}/connectors: cadastra o servidor na configuração do Claude Code da conta da sessão
+// (na pasta dela) e, com Ligar, já o liga nesta sessão. Falha ao ligar não desfaz o cadastro: volta com Ligado=false e o aviso.
+func (m *Manager) AdicionarConector(ctx context.Context, id string, req api.ConectorNovoRequest) (api.ConectorNovoResponse, error) {
+	if err := m.recusaSeMovendo(id); err != nil {
+		return api.ConectorNovoResponse{}, err
+	}
+	x, err := m.sessaoClaudeParaGerenciar(ctx, id)
+	if err != nil {
+		return api.ConectorNovoResponse{}, err
+	}
+	connID, err := m.opt.Conectores.Gerenciador.Adicionar(ctx, x.Account, x.Folder, req)
+	if err != nil {
+		return api.ConectorNovoResponse{}, erroGerenciar(err)
+	}
+	escopo := req.Escopo
+	if escopo == "" {
+		escopo = api.ConectorEscopoUsuario
+	}
+	log.Printf("podiumd: sessão %s: conector %q cadastrado (%s, escopo %s)", id, strings.TrimSpace(req.Nome), req.Tipo, escopo)
+	out := api.ConectorNovoResponse{ID: connID}
+	if !req.Ligar {
+		return out, nil
+	}
+	r, err := m.SetConector(ctx, id, connID, true)
+	if err != nil {
+		out.Aviso = "Cadastrado, mas não consegui ligar nesta sessão agora: ligue pela lista."
+		return out, nil
+	}
+	out.Ligado, out.AplicaEm = true, r.AplicaEm
+	return out, nil
+}
+
+// RemoverConector é DELETE /v1/sessions/{id}/connectors/{connId}: tira o servidor da configuração do Claude Code (vale para todas as
+// sessões da conta). Só servidores do usuário (escopos user/local) e do .mcp.json; conector do claude.ai ou de plugin se remove lá.
+// Se estava ligado nesta sessão, desliga antes.
+func (m *Manager) RemoverConector(ctx context.Context, id, connID string) error {
+	if !conectores.IDValido(connID) {
+		return ErrConectorNaoExiste
+	}
+	if err := m.recusaSeMovendo(id); err != nil {
+		return err
+	}
+	x, err := m.sessaoClaudeParaGerenciar(ctx, id)
+	if err != nil {
+		return err
+	}
+	itens, err := m.opt.Conectores.Descobridor.Listar(ctx, x.Account, x.Folder)
+	if err != nil {
+		return err
+	}
+	it, ok := conectores.Achar(itens, connID)
+	if !ok {
+		return ErrConectorNaoExiste
+	}
+	switch it.Origem {
+	case api.ConectorOrigemClaudeAI:
+		return &InvalidError{"“" + it.Nome + "” é um conector do claude.ai: remova em claude.ai › Configurações › Conectores."}
+	case api.ConectorOrigemPlugin:
+		return &InvalidError{"“" + it.Nome + "” vem de um plugin: desinstale o plugin para tirá-lo."}
+	}
+	if _, ligado, err := m.st.ConectorLigadoDe(ctx, id, connID); err == nil && ligado {
+		if _, err := m.SetConector(ctx, id, connID, false); err != nil {
+			return err
+		}
+	}
+	if err := m.opt.Conectores.Gerenciador.Remover(ctx, x.Account, x.Folder, it.Nome); err != nil {
+		return erroGerenciar(err)
+	}
+	log.Printf("podiumd: sessão %s: conector %q removido da configuração", id, it.Nome)
+	return nil
 }

@@ -200,3 +200,92 @@ func TestAvisoDoCodexVaiAsciiEExposto(t *testing.T) {
 		t.Errorf("o cabeçalho de aviso não está exposto: %q", resp.Header.Get("Access-Control-Expose-Headers"))
 	}
 }
+
+// Cadastro de conector novo pela API: o servidor entra na configuração do Claude Code (claude mcp add-json), aparece na lista, já
+// ligado na sessão; remover desliga e tira da configuração. Credencial nunca volta na resposta.
+func TestCadastrarERemoverConectorPelaAPI(t *testing.T) {
+	var mu = make(chan struct{}, 1)
+	mu <- struct{}{}
+	lista := "github: https://api.github.example/mcp (HTTP) - ✔ Connected\n"
+	var chamadas []string
+	desc := &conectores.Descobridor{Rodar: func(context.Context, string, string) ([]byte, error) {
+		<-mu
+		defer func() { mu <- struct{}{} }()
+		return []byte(lista), nil
+	}}
+	ger := &conectores.Gerenciador{
+		Rodar: func(_ context.Context, _, _ string, stdin []byte, a ...string) ([]byte, []byte, error) {
+			<-mu
+			defer func() { mu <- struct{}{} }()
+			chamadas = append(chamadas, strings.Join(a, " "))
+			switch a[1] {
+			case "add-json":
+				if strings.Contains(lista, a[4]+":") {
+					return nil, []byte("MCP server " + a[4] + " already exists in user config"), context.Canceled
+				}
+				lista += a[4] + ": https://novo.example/mcp (HTTP) - ✔ Connected\n"
+			case "remove":
+				lista = strings.Replace(lista, a[2]+": https://novo.example/mcp (HTTP) - ✔ Connected\n", "", 1)
+			}
+			return []byte("ok"), nil, nil
+		},
+		Mudou: func(string, string) { desc.InvalidarTudo() },
+	}
+	o := setupOrqOpts(t, "cat", 0, nil, func(op *session.Options) {
+		op.Conectores = session.ConectoresOpt{Descobridor: desc, Gerenciador: ger}
+	})
+	sid := o.mk("pessoal", false, "")
+	base := "/v1/sessions/" + sid + "/connectors"
+	if code, raw := o.do(tok, "GET", base, ""); code != 200 {
+		t.Fatalf("GET = %d %s", code, raw)
+	}
+
+	code, raw := o.do(tok, "POST", base, `{"nome":"novo","tipo":"http","url":"https://novo.example/mcp","headers":{"Authorization":"Bearer SEGREDO-FALSO"},"ligar":true}`)
+	if code != 201 || strings.Contains(string(raw), "SEGREDO") {
+		t.Fatalf("POST = %d %s", code, raw)
+	}
+	var r api.ConectorNovoResponse
+	if err := json.Unmarshal(raw, &r); err != nil || r.ID != conectores.ID(api.ConectorOrigemUsuario, "novo") || !r.Ligado {
+		t.Fatalf("resposta: %v %s", err, raw)
+	}
+	_, raw = o.do(tok, "GET", base, "")
+	var ls []api.Conector
+	_ = json.Unmarshal(raw, &ls)
+	achou := false
+	for _, c := range ls {
+		if c.ID == r.ID {
+			achou = c.Ligado
+		}
+	}
+	if !achou {
+		t.Fatalf("conector novo não aparece ligado: %s", raw)
+	}
+
+	// nome repetido = 400; pedido inválido = 400 sem chamar o claude
+	if code, raw = o.do(tok, "POST", base, `{"nome":"novo","tipo":"http","url":"https://novo.example/mcp"}`); code != 400 {
+		t.Fatalf("repetido = %d %s", code, raw)
+	}
+	antes := len(chamadas)
+	for _, corpo := range []string{`{"nome":"a b","tipo":"http","url":"https://x.example"}`, `{"nome":"a","tipo":"stdio"}`, `{"nome":"a","tipo":"http","url":"https://x.example","campo":1}`} {
+		if code, raw = o.do(tok, "POST", base, corpo); code != 400 {
+			t.Errorf("POST %s = %d %s, quer 400", corpo, code, raw)
+		}
+	}
+	if len(chamadas) != antes {
+		t.Errorf("pedido inválido chamou o claude: %q", chamadas[antes:])
+	}
+
+	// remover: desliga na sessão e tira da configuração; conector de outra origem não se remove por aqui
+	if code, raw = o.do(tok, "DELETE", base+"/"+r.ID, ""); code != 204 {
+		t.Fatalf("DELETE = %d %s", code, raw)
+	}
+	if regras, _ := o.m.RegrasConectores(sid); len(regras) != 0 {
+		t.Errorf("continuou ligado depois de remover: %+v", regras)
+	}
+	if chamadas[len(chamadas)-1] != "mcp remove novo" {
+		t.Errorf("última chamada = %q", chamadas[len(chamadas)-1])
+	}
+	if code, raw = o.do(tok, "DELETE", base+"/"+r.ID, ""); code != 404 {
+		t.Errorf("DELETE de novo = %d %s, quer 404", code, raw)
+	}
+}

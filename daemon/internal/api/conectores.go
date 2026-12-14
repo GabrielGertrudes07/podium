@@ -51,6 +51,43 @@ type ConectorAutenticarResponse struct {
 	Instrucao string `json:"instrucao"`
 }
 
+// Tipos de transporte de um conector novo (POST /v1/sessions/{id}/connectors).
+const (
+	ConectorTipoHTTP  = "http"
+	ConectorTipoSSE   = "sse"
+	ConectorTipoStdio = "stdio"
+)
+
+// Escopos de um conector novo: onde o Claude Code guarda a configuração.
+const (
+	ConectorEscopoUsuario = "usuario" // ~/.claude.json da conta: vale em todas as pastas (padrão)
+	ConectorEscopoLocal   = "local"   // ~/.claude.json da conta, só para a pasta da sessão
+	ConectorEscopoProjeto = "projeto" // .mcp.json da pasta (compartilhado; sem headers nem env)
+)
+
+// ConectorNovoRequest é o corpo de POST /v1/sessions/{id}/connectors: cadastra um servidor MCP pelo `claude mcp add-json`. URL e
+// headers são dos tipos http/sse; comando, args e env, do stdio. Nada disto volta em resposta, log ou banco.
+type ConectorNovoRequest struct {
+	Nome    string            `json:"nome"`
+	Tipo    string            `json:"tipo"`
+	Escopo  string            `json:"escopo,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Comando string            `json:"comando,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	// Ligar liga o conector nesta sessão logo depois de cadastrar (padrão do app: true).
+	Ligar bool `json:"ligar,omitempty"`
+}
+
+// ConectorNovoResponse diz o id com que o conector aparece na lista e, com Ligar, quando a troca vale (vazio se não ligou).
+type ConectorNovoResponse struct {
+	ID       string `json:"id"`
+	Ligado   bool   `json:"ligado"`
+	AplicaEm string `json:"aplica_em,omitempty"`
+	Aviso    string `json:"aviso,omitempty"`
+}
+
 // Origens de uma skill.
 const (
 	SkillOrigemUsuario = "usuario"

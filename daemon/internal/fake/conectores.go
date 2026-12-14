@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/GabrielGertrudes07/podium/daemon/internal/api"
+	"github.com/GabrielGertrudes07/podium/daemon/internal/conectores"
 )
 
 // Conectores (MCP) e skills (plano 25): o fake guarda o estado ligado/desligado por sessão em memória, com a mesma regra do
@@ -160,4 +161,72 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 		{Nome: "entregar", Descricao: "Fecha a tarefa com validação e PR.", Origem: api.SkillOrigemProjeto},
 		{Nome: "plugin:revisar", Descricao: "Revisa o diff.", Origem: api.SkillOrigemPlugin},
 	})
+}
+
+// postConector cadastra um conector de mentira na lista da sessão (valida como o daemon; não guarda URL, comando nem segredo).
+func (s *Server) postConector(w http.ResponseWriter, r *http.Request) {
+	var req api.ConectorNovoRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "corpo inválido")
+		return
+	}
+	nome, _, err := conectores.MontarJSON(req)
+	if err != nil {
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := r.PathValue("id")
+	x := s.st.session(id)
+	if x == nil {
+		notFound(w, "sessão")
+		return
+	}
+	if x.Agent == api.AgentCodex {
+		api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "O Codex não tem conectores por sessão no Podium.")
+		return
+	}
+	lista := s.conectoresDe(id)
+	for _, c := range lista {
+		if c.Nome == nome {
+			api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "Já existe um conector com esse nome. Escolha outro nome ou remova o antigo.")
+			return
+		}
+	}
+	origem := conectores.OrigemDoEscopo(req.Escopo)
+	c := conectorFake{Conector: api.Conector{ID: conectores.ID(origem, nome), Nome: nome, Origem: origem, Estado: api.ConectorOK, Ligado: req.Ligar}}
+	s.conectores[id] = append(lista, c)
+	out := api.ConectorNovoResponse{ID: c.ID, Ligado: req.Ligar}
+	if req.Ligar {
+		out.AplicaEm = api.AplicaAgora
+	}
+	api.WriteJSON(w, http.StatusCreated, out)
+}
+
+// deleteConector tira um conector do usuário ou do projeto da lista da sessão.
+func (s *Server) deleteConector(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := r.PathValue("id")
+	if s.st.session(id) == nil {
+		notFound(w, "sessão")
+		return
+	}
+	lista := s.conectoresDe(id)
+	for i, c := range lista {
+		if c.ID != r.PathValue("connId") {
+			continue
+		}
+		if c.Origem != api.ConectorOrigemUsuario && c.Origem != api.ConectorOrigemProjeto {
+			api.WriteError(w, http.StatusBadRequest, api.CodeInvalidRequest, "Esse conector não se remove por aqui.")
+			return
+		}
+		s.conectores[id] = append(lista[:i:i], lista[i+1:]...)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	notFound(w, "conector")
 }
